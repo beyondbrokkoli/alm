@@ -3,12 +3,15 @@
 //! walk-only analyzer): the pins may only refine internals —
 //! acceptance, refusal stage, diagnostics, and the rendered facts must
 //! be identical with the lever on or off. mirror's leg diffs the
-//! emitted `.ll`; the `.ll` surface arrives at L7 and the leg tightens
-//! back to byte-identical codegen then.
+//! emitted `.ll`; the 7.3 tightening gives that diff its IR text —
+//! the rendered program, identical lever on/off — and the `.ll`
+//! itself stays L8's.
 
 mod common;
 
-use common::{Rng, analyze_with_lever, cases_dir, collect_lua_files, gen_program};
+use alm::pipeline::Stage;
+
+use common::{Rng, analyze_with_lever, cases_dir, collect_lua_files, gen_program, lowered};
 
 #[test]
 fn walk_pins_are_a_pure_subset_over_the_corpus() {
@@ -47,6 +50,25 @@ fn walk_pins_are_a_pure_subset_over_the_corpus() {
                     "walk pins changed the facts for {label}:\n  pins on : {dump_on}\n  \
                      pins off: {dump_off}"
                 );
+                // The IR half (the 7.3 tightening): on the accepted
+                // set the rendered IR text is identical lever on/off.
+                // A divergence here is a lowerer read of a fact the
+                // pin lever refines — the lowerer sees none of it.
+                let ir_on = lowered(label.clone(), source.clone(), true);
+                let ir_off = lowered(label.clone(), source.clone(), false);
+                match (ir_on, ir_off) {
+                    (Ok(program_on), Ok(program_off)) => assert_eq!(
+                        program_on.render(),
+                        program_off.render(),
+                        "walk pins moved the rendered IR for {label}"
+                    ),
+                    (Err((Stage::Panicked, m)), _) | (_, Err((Stage::Panicked, m))) => {
+                        panic!("the lowerer crashed on accepted base {label}: {m}")
+                    }
+                    (Err((stage, msg)), _) | (_, Err((stage, msg))) => {
+                        panic!("an accepted base died at the lowerer: {stage:?}: {msg}")
+                    }
+                }
             }
             (Err((stage_on, diags_on)), Err((stage_off, diags_off))) => {
                 assert_eq!(

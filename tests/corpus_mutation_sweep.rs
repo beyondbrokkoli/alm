@@ -2,14 +2,16 @@
 //! `corpus_mutations_never_desync_the_walks`): deterministic line
 //! mutations of every corpus case that compiles; a mutant may be
 //! accepted or refused at any stage, but the compiler never crashes.
-//! (L7 receipt: mirror's invariant also fails the leg when a
-//! checker-accepted mutant dies at Lower/Backend — those stages do not
-//! exist yet, so the invariant here reduces to never-`Panicked`; the
-//! stage arms extend with the lowerer.)
+//! (The L7 receipt spent at 7.3: a checker-accepted mutant must also
+//! survive the lowerer — never `Panicked`, never dead at `Lower`. The
+//! Backend arm is L8's.)
+//!
+//! The 2,925-mutant floor is the pre-registered census (`L7_HARNESS.md`
+//! §1); the runtime-owned classification is unchanged.
 
 mod common;
 
-use common::{Rng, analyze_with_lever, cases_dir, collect_lua_files, fnv1a};
+use common::{Rng, analyze_with_lever, cases_dir, collect_lua_files, fnv1a, lowered};
 
 #[test]
 fn corpus_mutations_never_desync_the_walks() {
@@ -73,6 +75,26 @@ fn corpus_mutations_never_desync_the_walks() {
                 match analyze_with_lever(name.clone(), mutant.clone(), true) {
                     Ok(_) => {
                         walk_accepted += 1;
+                        // The 7.3 arm: an accepted mutant lowers. A
+                        // panic is the old failure; a lowerer refusal
+                        // is a spurious diagnostic the skeleton could
+                        // not see — a port bug either way.
+                        match lowered(name.clone(), mutant.clone(), true) {
+                            Ok(_) => {}
+                            Err((alm::pipeline::Stage::Panicked, msg)) => panic!(
+                                "the lowerer crashed — mutant of {name}\n\
+                                 mutation: op {op} at line {}\ndiagnostics: \
+                                 {msg}\nmutant:\n{}",
+                                i + 1,
+                                indent(&mutant),
+                            ),
+                            Err((stage, msg)) => panic!(
+                                "a checker-accepted mutant died at \
+                                 {stage:?} — a spurious lowerer diagnostic: \
+                                 {msg}\nmutant:\n{}",
+                                indent(&mutant),
+                            ),
+                        }
                     }
                     Err((stage, diags)) => {
                         if matches!(stage, alm::pipeline::Stage::Panicked) {
@@ -91,9 +113,9 @@ fn corpus_mutations_never_desync_the_walks() {
         }
     }
     assert!(
-        checked >= 22,
-        "corpus mutation leg only exercised {checked} mutants — \
-         the corpus shrank below one round"
+        checked >= 2_925,
+        "the mutation census moved below the pre-registered floor — \
+         {checked} mutants over the frozen corpus (expected ≥ 2,925)"
     );
     assert!(
         walk_accepted >= 1,

@@ -1,9 +1,10 @@
 use alm::diag::Diagnostic;
 use alm::dump::{render_ast, render_shape};
 use alm::lexer::{self, LexOutput};
-use alm::pipeline::{analyze_stage, front};
+use alm::pipeline::{analyze_stage, front, lower_stage};
 use alm::source::SourceFile;
 use alm::surface::{Flag, Surface};
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -25,6 +26,12 @@ Modes:
   --dump-shape    walk and print the shape facts: one site per line with
                   its element type and layout verdict, plus the
                   ownership, ghost, fn-face, and checker fact families.
+  --dump-ir       lower and print the IR program: one instruction per
+                  line as `<family> <operands>`, registers raw as `%vN`
+                  and blocks as `bN`. The dump prints what an
+                  instruction does — never the Rust variant that
+                  carried it — and no source line or node id rides a
+                  dump line.
 
 Flags must come before the source file; they resolve once into the
 surface and are read at named seams only. --module-root anchors the
@@ -64,10 +71,15 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{HELP}");
             return Ok(());
         }
-        if arg == "--dump-tokens" || arg == "--dump-ast" || arg == "--dump-shape" {
+        if arg == "--dump-tokens"
+            || arg == "--dump-ast"
+            || arg == "--dump-shape"
+            || arg == "--dump-ir"
+        {
             if dump.is_some() {
                 return Err(
-                    "alm compiler error: pick one of --dump-tokens, --dump-ast or --dump-shape"
+                    "alm compiler error: pick one of --dump-tokens, --dump-ast, --dump-shape \
+                     or --dump-ir"
                         .into(),
                 );
             }
@@ -105,7 +117,7 @@ fn run(args: &[String]) -> Result<(), String> {
 
     let Some(path) = source else {
         return Err(
-            "alm compiler error: Usage: alm [flags] (--dump-tokens | --dump-ast | --dump-shape) <file.lua> (see --help)"
+            "alm compiler error: Usage: alm [flags] (--dump-tokens | --dump-ast | --dump-shape | --dump-ir) <file.lua> (see --help)"
                 .into(),
         );
     };
@@ -137,7 +149,7 @@ fn run(args: &[String]) -> Result<(), String> {
             write_all(&text, &mut stdout.lock())
                 .map_err(|e| format!("alm compiler error: failed to write AST dump: {e}"))
         }
-        Some(_) => {
+        Some("--dump-shape") => {
             // --dump-shape: refusals at any of the stages render
             // exactly like the compiler's.
             let out = match analyze_stage(&src, &surface, module_root.as_deref(), true, standalone)
@@ -150,6 +162,25 @@ fn run(args: &[String]) -> Result<(), String> {
             write_all(&text, &mut stdout.lock())
                 .map_err(|e| format!("alm compiler error: failed to write shape dump: {e}"))
         }
+        Some("--dump-ir") => {
+            // --dump-ir: the same refusal rendering as --dump-shape at
+            // every stage; a clean compile lowers and prints the dump.
+            // The pipeline's own two calls, not a second copy of them.
+            let out = match analyze_stage(&src, &surface, module_root.as_deref(), true, standalone)
+            {
+                Ok(out) => out,
+                Err((_, diags)) => fail_build(&diags),
+            };
+            let program = match lower_stage(&out, &surface, Path::new(path), standalone) {
+                Ok(program) => program,
+                Err((_, diags)) => fail_build(&diags),
+            };
+            let text = program.render();
+            let stdout = std::io::stdout();
+            write_all(&text, &mut stdout.lock())
+                .map_err(|e| format!("alm compiler error: failed to write IR dump: {e}"))
+        }
+        Some(_) => unreachable!("the mode parser admits only the four dump words"),
         None => match analyze_stage(&src, &surface, module_root.as_deref(), true, standalone) {
             Ok(_) => Ok(()),
             Err((_, diags)) => fail_build(&diags),
@@ -273,8 +304,39 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            "alm compiler error: pick one of --dump-tokens, --dump-ast or --dump-shape"
+            "alm compiler error: pick one of --dump-tokens, --dump-ast, --dump-shape \
+             or --dump-ir"
         );
+    }
+
+    #[test]
+    fn dump_ir_prints_the_program_header_and_blocks() {
+        let src_file = std::env::temp_dir().join("alm_l7_dump_ir_smoke.lua");
+        std::fs::write(&src_file, "local t = {1}\nprint(t[0])\n").unwrap();
+        // The alm binary sits beside the test binary's deps directory
+        // in the standard layout; `cargo test` builds it fresh.
+        let bin = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|p| p.join("alm"))
+            .expect("the debug layout");
+        let out = std::process::Command::new(bin)
+            .arg("--dump-ir")
+            .arg(&src_file)
+            .output()
+            .expect("the alm binary runs");
+        assert!(out.status.success(), "{:?}", out.stderr);
+        let text = String::from_utf8(out.stdout).unwrap();
+        // The full text is the goldens' business; the smoke test pins
+        // the header's shape and the dump's two-space instruction form.
+        assert!(text.starts_with("program: entry lib\n"), "{text}");
+        assert!(text.contains("\n  %v"), "{text}");
+        assert!(
+            text.contains("table-new elem Int esize 8 flags 0x00"),
+            "{text}"
+        );
+        let _ = std::fs::remove_file(&src_file);
     }
 
     #[test]

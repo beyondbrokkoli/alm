@@ -2,8 +2,10 @@
 //! mirror counterpart, so no future mirror transfer can conflict with
 //! it (REBASE_PLAN.md §3.3.2: golden dumps per layer). L2 brings the
 //! AST dump (`--dump-ast`); L3 adds the walk-facts dump
-//! (`--dump-shape`); each later stage adds its own renderer here (IR
-//! at L7, …).
+//! (`--dump-shape`); the IR's renderer is `src/ir/render.rs`
+//! (`IrProgram::render`) — an exhaustive match inside `src/ir`, so a
+//! new instruction variant fails to compile until the IR dump grows
+//! with it.
 //!
 //! Format laws: one node per line, children indented two spaces;
 //! statements carry `@line` (the desugar attribution pins become

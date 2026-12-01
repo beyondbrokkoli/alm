@@ -19,8 +19,8 @@ mod common;
 use alm::ast::{BinOp, Expr, NodeId, Stmt};
 use alm::shape::ShapeFacts;
 use common::{
-    analyze_with_lever, cases_dir, count_exit_families, oracle_exit_counts, oracle_verdict,
-    section, site_of, xfail,
+    analyze_with_lever, cases_dir, count_exit_families, ir_skeleton, lowered, oracle_exit_counts,
+    oracle_verdict, section, site_of, xfail,
 };
 
 const T1: &str = "local f = function() return {1, 2} end\n\
@@ -195,6 +195,7 @@ fn t1_stmt_temp_index_base() {
         oracle_exit_counts("t1_stmt_temp_index_base.lua", T1).stmt_temp,
         3
     );
+    assert_ir_skeleton("t1_stmt_temp_index_base.lua", T1);
 }
 
 #[test]
@@ -211,6 +212,7 @@ fn t2_ctor_escapes_into_binding() {
         oracle_exit_counts("t2_ctor_escapes_into_binding.lua", T2).stmt_temp,
         0
     );
+    assert_ir_skeleton("t2_ctor_escapes_into_binding.lua", T2);
 }
 
 #[test]
@@ -231,6 +233,7 @@ fn t3_index_base_scans_as_dies() {
         oracle_exit_counts("t3_index_base_scans_as_dies.lua", T3).stmt_temp,
         1
     );
+    assert_ir_skeleton("t3_index_base_scans_as_dies.lua", T3);
 }
 
 #[test]
@@ -255,6 +258,7 @@ fn t4_len_and_binary_operands() {
         oracle_exit_counts("t4_len_and_binary_operands.lua", T4).stmt_temp,
         2
     );
+    assert_ir_skeleton("t4_len_and_binary_operands.lua", T4);
 }
 
 #[test]
@@ -277,6 +281,7 @@ fn t5_call_arg_fates() {
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
     assert_eq!(oracle_exit_counts("t5_call_arg_fates.lua", T5).stmt_temp, 2);
+    assert_ir_skeleton("t5_call_arg_fates.lua", T5);
 }
 
 #[test]
@@ -307,6 +312,7 @@ fn t6_and_or_arm_law() {
     let oracle = oracle_exit_counts("t6_and_or_arm_law.lua", T6);
     assert_eq!(oracle.arm_temp, 4);
     assert_eq!(oracle.stmt_temp, 0);
+    assert_ir_skeleton("t6_and_or_arm_law.lua", T6);
 }
 
 #[test]
@@ -330,6 +336,7 @@ fn t7_cond_temps() {
     let oracle = oracle_exit_counts("t7_cond_temps.lua", T7);
     assert_eq!(oracle.cond_temp, 2);
     assert_eq!(oracle.stmt_temp, 0);
+    assert_ir_skeleton("t7_cond_temps.lua", T7);
 }
 
 #[test]
@@ -354,6 +361,7 @@ fn t8_fn_bodies_replan_recursively() {
         oracle_exit_counts("t8_fn_bodies_replan_recursively.lua", T8).stmt_temp,
         2
     );
+    assert_ir_skeleton("t8_fn_bodies_replan_recursively.lua", T8);
 }
 
 #[test]
@@ -405,6 +413,7 @@ fn t9_deepfree_pruning() {
         oracle_exit_counts("t9_deepfree_pruning.lua", T9).stmt_temp,
         1
     );
+    assert_ir_skeleton("t9_deepfree_pruning.lua", T9);
 }
 
 /// The sites an expression's arm entry frees — `None` when no entry
@@ -433,6 +442,7 @@ fn l1_control_arm_temp_under_record_ctor() {
     let oracle = oracle_exit_counts("l1_control_arm_temp_under_record_ctor.lua", L1_CONTROL);
     assert_eq!(oracle.arm_temp, 1);
     assert_eq!(oracle.stmt_temp, 0);
+    assert_ir_skeleton("l1_control_arm_temp_under_record_ctor.lua", L1_CONTROL);
 }
 
 #[test]
@@ -733,6 +743,7 @@ fn s1_do_plain_free() {
     assert_eq!((oracle.do_exit, oracle.root_exit), (1, 0));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (1, 0));
+    assert_ir_skeleton("s1_do_plain_free.lua", S1);
 }
 
 #[test]
@@ -763,6 +774,7 @@ fn s2_while_body_scope_free() {
     assert_eq!((oracle.do_exit, oracle.root_exit), (1, 0));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (1, 0));
+    assert_ir_skeleton("s2_while_body_scope_free.lua", S2);
 }
 
 #[test]
@@ -799,6 +811,7 @@ fn s3_if_arm_scope_free() {
     assert_eq!((oracle.do_exit, oracle.root_exit), (1, 0));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (1, 0));
+    assert_ir_skeleton("s3_if_arm_scope_free.lua", S3);
 }
 
 #[test]
@@ -829,6 +842,7 @@ fn s4_root_drain() {
     assert_eq!((oracle.do_exit, oracle.root_exit), (2, 2));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (2, 2));
+    assert_ir_skeleton("s4_root_drain.lua", S4);
 }
 
 #[test]
@@ -874,6 +888,7 @@ fn s5_housed_origin_defers_fire_with_keeps() {
     assert_eq!((oracle.do_exit, oracle.root_exit), (2, 1));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (2, 1));
+    assert_ir_skeleton("s5_housed_origin_defers_fire_with_keeps.lua", S5);
 }
 
 #[test]
@@ -993,6 +1008,9 @@ fn s8_arm_split_do_exit() {
     );
     let mine = count_exit_families(&facts);
     assert_eq!((mine.arm_split, mine.do_exit, mine.root_exit), (1, 1, 0));
+    // The arm-split lists' one do-exit witness (`L7_PORT_MAP.md` §8):
+    // the phi'd carrier freed by the arm map, on the join's edge.
+    assert_ir_skeleton("s8_arm_split_do_exit.lua", S8);
 }
 
 #[test]
@@ -1046,6 +1064,8 @@ fn s9_arm_split_root() {
     );
     let mine = count_exit_families(&facts);
     assert_eq!((mine.arm_split, mine.do_exit, mine.root_exit), (1, 1, 1));
+    // The arm-split lists' one root-drain witness (`L7_PORT_MAP.md` §8).
+    assert_ir_skeleton("s9_arm_split_root.lua", S9);
 }
 
 // — 6.3: the return and break edges (`L6_PORT_MAP.md` §7). The
@@ -1215,6 +1235,7 @@ fn e2_boundary_return() {
     assert_eq!((oracle.ret_path, oracle.ret_keep), (1, 1));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.ret_path, mine.ret_keep), (1, 1));
+    assert_ir_skeleton("e2_boundary_return.lua", E2);
 }
 
 #[test]
@@ -1261,6 +1282,7 @@ fn e4_break_path() {
     assert_eq!(oracle.ret_path, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.ret_path, 1);
+    assert_ir_skeleton("e4_break_path.lua", E4);
 }
 
 #[test]
@@ -1333,6 +1355,7 @@ fn e5_return_keep_temps_ctor_base() {
     assert_eq!(oracle.ret_keep, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.ret_keep, 1);
+    assert_ir_skeleton("e5_return_keep_temps_ctor_base.lua", E5);
 }
 
 #[test]
@@ -1354,6 +1377,7 @@ fn e6_scalar_return_temps() {
     assert_eq!(oracle.stmt_temp, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.stmt_temp, 1);
+    assert_ir_skeleton("e6_scalar_return_temps.lua", E6);
 }
 
 #[test]
@@ -1393,6 +1417,7 @@ fn e8_fn_scope_exit_localdecl() {
     assert_eq!(oracle.do_exit, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.do_exit, 1);
+    assert_ir_skeleton("e8_fn_scope_exit_localdecl.lua", E8);
 }
 
 #[test]
@@ -1430,4 +1455,494 @@ fn e9_fn_scope_exit_assignment() {
     assert_eq!(oracle.do_exit, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.do_exit, 1);
+    assert_ir_skeleton("e9_fn_scope_exit_assignment.lua", E9);
+}
+
+// — 7.3: the IR skeletons (`L7_PORT_MAP.md` §8). The facts above are
+// the law's half; the skeleton is the lowerer's: alm's lowering of the
+// pin's own source must project to the same canonical skeleton as the
+// frozen oracle's fresh IR. Each row below was measured from
+// `oracle_ir` and frozen only after a line-by-line reading confirmed
+// every line against the pin's law — the arm frees, the keeps, the
+// scope deaths, the ret and break edges the facts half asserts are the
+// frees the skeleton shows.
+//
+// Three programs have no row: S6 never lowers (the checker refuses the
+// read-after-death — the pin above IS the refusal, byte-exact); L1 is
+// the lease (its oracle skeleton carries the bug — pinning it would
+// pass the bug as green and double L6's one lease); and the two corpus
+// twins are locked cases the corpus skeleton leg already owns.
+
+/// The pin's IR half: alm's lowering, projected, must equal the frozen
+/// oracle skeleton. The three-case failure detail is the corpus leg's,
+/// in miniature.
+fn assert_ir_skeleton(name: &str, text: &str) {
+    let want = pin_skeleton(name);
+    let program = match lowered(name.to_string(), text.to_string(), true) {
+        Ok(program) => program,
+        Err((stage, msg)) => panic!("{name}: the pin program refused at {stage:?}: {msg}"),
+    };
+    let got = ir_skeleton(&program);
+    if got == want {
+        return;
+    }
+    for (i, (a, b)) in got.lines.iter().zip(want.lines.iter()).enumerate() {
+        if a != b {
+            panic!("{name}: first differing skeleton line {i}:\n  alm   : {a}\n  oracle: {b}");
+        }
+    }
+    if got.lines.len() != want.lines.len() {
+        panic!(
+            "{name}: skeleton line counts differ: alm {}, oracle {}",
+            got.lines.len(),
+            want.lines.len()
+        );
+    }
+    panic!(
+        "{name}: the skeleton lines are equal but the counters drift —\n  \
+         alm   : (calls {}, brs {}, rets {}, phis {}) {:?}\n  \
+         oracle: (calls {}, brs {}, rets {}, phis {}) {:?}",
+        got.calls,
+        got.brs,
+        got.rets,
+        got.phis,
+        got.symbols,
+        want.calls,
+        want.brs,
+        want.rets,
+        want.phis,
+        want.symbols,
+    );
+}
+
+/// Builds the frozen skeleton: the counters and the symbol map are
+/// derived from the lines the way the reader mints them — a line and
+/// its count move together by construction.
+fn skeleton_of(lines: &[&str]) -> common::Skeleton {
+    let mut sk = common::Skeleton::default();
+    for line in lines {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            Some("call") => {
+                sk.calls += 1;
+                let sym = words.next().expect("a call names its symbol");
+                *sk.symbols
+                    .entry(sym.trim_start_matches('@').to_string())
+                    .or_default() += 1;
+            }
+            Some("br") => sk.brs += 1,
+            Some("ret") => sk.rets += 1,
+            Some("phi") => sk.phis += 1,
+            other => panic!("not a canonical skeleton line: {other:?} in {line:?}"),
+        }
+        sk.lines.push(line.to_string());
+    }
+    // The datums: no pin program pools a string, and none crosses the
+    // boundary — the oracle's fresh IR agrees for every row below.
+    sk.strreg = None;
+    sk.arg_kind = Some(alm::abi::ALM_ARG_NONE);
+    sk
+}
+
+/// The frozen oracle skeletons, keyed by the pin's oracle name.
+fn pin_skeleton(name: &str) -> common::Skeleton {
+    let lines: &[&str] = match name {
+        "t1_stmt_temp_index_base.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 1",
+            "call @alm_tbl_set %v4 1 2",
+            "br %b1",
+            "phi %v10 %v4 %b0 null %b2",
+            "call @alm_tbl_get %v2 %v10 0 8",
+            "call @alm_print_int %v2",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v4",
+            "call @alm_tbl_new %v13 8 0",
+            "call @alm_tbl_set %v13 0 3",
+            "call @alm_tbl_set %v13 1 4",
+            "call @alm_tbl_get %v12 %v13 0 8",
+            "call @alm_print_int %v12",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v13",
+            "call @alm_tbl_new %v21 8 0",
+            "call @alm_tbl_set %v21 0 9",
+            "call @alm_tbl_set %v21 1 8",
+            "call @alm_tbl_get %v26 %v21 0 8",
+            "call @alm_print_int %v26",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v21",
+            "ret null",
+            "br %b1",
+        ],
+        "t2_ctor_escapes_into_binding.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v1 8 0",
+            "call @alm_tbl_set %v1 0 1",
+            "call @alm_tbl_set %v1 1 2",
+            "call @alm_tbl_new %v6 8 0",
+            "call @alm_tbl_set %v6 0 3",
+            "call @alm_tbl_new %v9 8 0",
+            "call @alm_tbl_set %v9 0 4",
+            "call @alm_tbl_free %v1",
+            "call @alm_tbl_get %v13 %v9 0 8",
+            "call @alm_tbl_get %v16 %v6 0 8",
+            "call @alm_print_int %v12",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v9",
+            "call @alm_tbl_free %v6",
+            "ret null",
+        ],
+        "t3_index_base_scans_as_dies.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v2 8 0",
+            "call @alm_tbl_set %v2 0 1",
+            "call @alm_tbl_get %v1 %v2 0 8",
+            "call @alm_tbl_free %v2",
+            "call @alm_print_int %v1",
+            "call @alm_print_nl",
+            "ret null",
+        ],
+        "t4_len_and_binary_operands.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v2 8 0",
+            "call @alm_tbl_set %v2 0 10",
+            "call @alm_tbl_set %v2 1 20",
+            "call @alm_tbl_len %v1 %v2",
+            "call @alm_print_int %v1",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v2",
+            "call @alm_tbl_new %v7 1 12",
+            "call @alm_tbl_new %v10 1 12",
+            "call @alm_print_bool %v8",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v10",
+            "call @alm_tbl_free %v7",
+            "ret null",
+        ],
+        "t5_call_arg_fates.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v2 8 0",
+            "call @alm_tbl_set %v2 0 9",
+            "call @alm_tbl_new %v1 8 138",
+            "call @alm_tbl_set_row %v1 0 %v2",
+            "call @alm_tbl_new %v6 8 138",
+            "call @alm_tbl_set_row %v6 0 %v1",
+            "call @alm_tbl_new %v10 8 0",
+            "call @alm_tbl_set %v10 0 7",
+            "call @alm_tbl_set %v10 1 8",
+            "call @alm_tbl_get %v17 %v6 0 8",
+            "call @alm_tbl_set_row %v17 1 %v10",
+            "call @alm_tbl_new %v23 8 0",
+            "call @alm_tbl_set %v23 0 5",
+            "br %b1",
+            "phi %v28 %v23 %b0 null %b2",
+            "call @alm_tbl_free %v23",
+            "call @alm_tbl_new %v31 8 0",
+            "call @alm_tbl_set %v31 9 1",
+            "call @alm_tbl_free %v31",
+            "call @alm_tbl_free %v6",
+            "ret null",
+            "br %b1",
+        ],
+        "t6_and_or_arm_law.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 1",
+            "call @alm_tbl_get %v3 %v4 0 8",
+            "call @alm_tbl_free %v4",
+            "br %v2 %b1 %b2",
+            "call @alm_tbl_new %v11 8 0",
+            "call @alm_tbl_set %v11 0 2",
+            "call @alm_tbl_get %v10 %v11 0 8",
+            "call @alm_tbl_free %v11",
+            "br %b3",
+            "br %b3",
+            "phi %v1 %v9 %b1 0 %b2",
+            "call @alm_print_bool %v1",
+            "call @alm_print_nl",
+            "call @alm_tbl_new %v20 8 0",
+            "call @alm_tbl_set %v20 0 1",
+            "call @alm_tbl_get %v19 %v20 0 8",
+            "call @alm_tbl_free %v20",
+            "br %v18 %b4 %b5",
+            "br %b6",
+            "call @alm_tbl_new %v27 8 0",
+            "call @alm_tbl_set %v27 0 2",
+            "call @alm_tbl_get %v26 %v27 0 8",
+            "call @alm_tbl_free %v27",
+            "br %b6",
+            "phi %v17 1 %b4 %v25 %b5",
+            "call @alm_print_bool %v17",
+            "call @alm_print_nl",
+            "ret null",
+        ],
+        "t7_cond_temps.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v3 8 0",
+            "call @alm_tbl_set %v3 0 1",
+            "call @alm_tbl_get %v2 %v3 0 8",
+            "call @alm_tbl_free %v3",
+            "br %v1 %b1 %b2",
+            "call @alm_print_int 9",
+            "call @alm_print_nl",
+            "br %b3",
+            "br %b3",
+            "br %b4",
+            "phi %v10 0 %b3 %v18 %b5",
+            "call @alm_tbl_new %v13 8 0",
+            "call @alm_tbl_set %v13 0 5",
+            "call @alm_tbl_get %v12 %v13 %v10 8",
+            "call @alm_tbl_free %v13",
+            "br %v11 %b5 %b6",
+            "br %b4",
+            "ret null",
+        ],
+        "t8_fn_bodies_replan_recursively.lua" => &["br %b0", "ret null"],
+        "t9_deepfree_pruning.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v3 8 0",
+            "call @alm_tbl_set %v3 0 1",
+            "call @alm_tbl_new %v2 8 138",
+            "call @alm_tbl_set_row %v2 0 %v3",
+            "call @alm_tbl_new %v8 8 0",
+            "call @alm_tbl_set %v8 0 2",
+            "call @alm_tbl_new %v7 8 138",
+            "call @alm_tbl_set_row %v7 0 %v8",
+            "call @alm_print_bool %v1",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v7",
+            "call @alm_tbl_free %v2",
+            "ret null",
+        ],
+        "l1_control_arm_temp_under_record_ctor.lua" => &[
+            "br %b0",
+            "br %v3 %b1 %b2",
+            "call @alm_tbl_new %v8 8 0",
+            "call @alm_tbl_set %v8 0 1",
+            "call @alm_tbl_get %v7 %v8 0 8",
+            "call @alm_tbl_free %v8",
+            "br %b3",
+            "br %b3",
+            "phi %v2 %v6 %b1 0 %b2",
+            "call @alm_tbl_new %v1 1 4",
+            "call @alm_tbl_set_skey %v1 -5808549176572512143 %v2",
+            "call @alm_tbl_get_skey %v16 %v1 -5808549176572512143 1",
+            "call @alm_print_bool %v16",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v1",
+            "ret null",
+        ],
+        "s1_do_plain_free.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v1 8 0",
+            "call @alm_tbl_set %v1 0 1",
+            "call @alm_tbl_get %v5 %v1 0 8",
+            "call @alm_print_int %v5",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v1",
+            "ret null",
+        ],
+        "s2_while_body_scope_free.lua" => &[
+            "br %b0",
+            "br %b1",
+            "phi %v2 0 %b0 %v13 %b2",
+            "br %v3 %b2 %b3",
+            "call @alm_tbl_new %v6 8 0",
+            "call @alm_tbl_set %v6 0 %v2",
+            "call @alm_tbl_get %v10 %v6 0 8",
+            "call @alm_print_int %v10",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v6",
+            "br %b1",
+            "ret null",
+        ],
+        "s3_if_arm_scope_free.lua" => &[
+            "br %b0",
+            "br %v1 %b1 %b2",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 1",
+            "call @alm_tbl_get %v8 %v4 0 8",
+            "call @alm_print_int %v8",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v4",
+            "br %b3",
+            "br %b3",
+            "ret null",
+        ],
+        "s4_root_drain.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v1 8 0",
+            "call @alm_tbl_set %v1 0 5",
+            "call @alm_tbl_set %v1 1 6",
+            "call @alm_tbl_new %v6 8 0",
+            "call @alm_tbl_set %v6 0 7",
+            "call @alm_tbl_get %v10 %v1 0 8",
+            "call @alm_tbl_get %v13 %v6 0 8",
+            "call @alm_print_int %v9",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v6",
+            "call @alm_tbl_free %v1",
+            "ret null",
+        ],
+        "s5_housed_origin_defers_fire_with_keeps.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v2 8 0",
+            "call @alm_tbl_set %v2 0 1",
+            "call @alm_tbl_set %v2 1 2",
+            "call @alm_tbl_new %v7 8 0",
+            "call @alm_tbl_set %v7 0 3",
+            "call @alm_tbl_new %v1 8 138",
+            "call @alm_tbl_set_row %v1 0 %v2",
+            "call @alm_tbl_set_row %v1 1 %v7",
+            "call @alm_tbl_new %v12 8 138",
+            "call @alm_tbl_get %v15 %v1 0 8",
+            "call @alm_tbl_set_row %v12 0 %v15",
+            "call @alm_tbl_get %v19 %v12 0 8",
+            "call @alm_tbl_get %v18 %v19 0 8",
+            "call @alm_print_int %v18",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v12",
+            "call @alm_tbl_free_except %v1 %v15",
+            "ret null",
+        ],
+        "s8_arm_split_do_exit.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v2 8 0",
+            "call @alm_tbl_set %v2 0 9",
+            "call @alm_tbl_set %v2 1 8",
+            "call @alm_tbl_new %v7 8 0",
+            "call @alm_tbl_set %v7 0 7",
+            "call @alm_tbl_new %v1 8 138",
+            "call @alm_tbl_set_row %v1 0 %v2",
+            "call @alm_tbl_set_row %v1 1 %v7",
+            "br %v13 %b1 %b2",
+            "call @alm_tbl_new %v16 8 0",
+            "call @alm_tbl_set %v16 0 99",
+            "br %b3",
+            "call @alm_tbl_get %v20 %v1 0 8",
+            "br %b3",
+            "phi %v24 1 %b1 0 %b2",
+            "phi %v25 %v16 %b1 %v20 %b2",
+            "call @alm_tbl_get %v26 %v25 0 8",
+            "call @alm_print_int %v26",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v1",
+            "br %v30 %b4 %b5",
+            "br %b6",
+            "call @alm_tbl_free %v25",
+            "br %b6",
+            "ret null",
+        ],
+        "s9_arm_split_root.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v2 8 0",
+            "call @alm_tbl_set %v2 0 9",
+            "call @alm_tbl_set %v2 1 8",
+            "call @alm_tbl_new %v7 8 0",
+            "call @alm_tbl_set %v7 0 7",
+            "call @alm_tbl_new %v1 8 138",
+            "call @alm_tbl_set_row %v1 0 %v2",
+            "call @alm_tbl_set_row %v1 1 %v7",
+            "br %v13 %b1 %b2",
+            "call @alm_tbl_new %v16 8 0",
+            "call @alm_tbl_set %v16 0 99",
+            "br %b3",
+            "call @alm_tbl_get %v20 %v1 0 8",
+            "br %b3",
+            "phi %v24 1 %b1 0 %b2",
+            "phi %v25 %v16 %b1 %v20 %b2",
+            "call @alm_tbl_get %v26 %v25 0 8",
+            "call @alm_print_int %v26",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v1",
+            "br %v30 %b4 %b5",
+            "br %b6",
+            "call @alm_tbl_free %v25",
+            "br %b6",
+            "ret null",
+        ],
+        "e2_boundary_return.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v1 8 0",
+            "call @alm_tbl_set %v1 0 1",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 2",
+            "call @alm_tbl_free %v4",
+            "br %b1",
+            "phi %v9 %v1 %b0 null %b2",
+            "ret %v9",
+            "call @alm_tbl_free %v4",
+            "call @alm_tbl_free %v1",
+            "br %b1",
+        ],
+        "e4_break_path.lua" => &[
+            "br %b0",
+            "br %b1",
+            "phi %v2 0 %b0 %v12 %b6",
+            "br %v3 %b2 %b3",
+            "call @alm_tbl_new %v6 8 0",
+            "call @alm_tbl_set %v6 0 %v2",
+            "br %v9 %b4 %b5",
+            "phi %v15 %v2 %b1 %v2 %b4",
+            "ret null",
+            "call @alm_tbl_free %v6",
+            "br %b3",
+            "br %b6",
+            "call @alm_tbl_free %v6",
+            "br %b1",
+            "br %b6",
+        ],
+        "e5_return_keep_temps_ctor_base.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v5 8 0",
+            "call @alm_tbl_set %v5 0 1",
+            "call @alm_tbl_new %v4 8 138",
+            "call @alm_tbl_set_row %v4 0 %v5",
+            "call @alm_tbl_get %v3 %v4 0 8",
+            "call @alm_tbl_free_except %v4 %v3",
+            "br %b1",
+            "phi %v11 %v3 %b0 null %b2",
+            "call @alm_tbl_get %v12 %v11 0 8",
+            "call @alm_print_int %v12",
+            "call @alm_print_nl",
+            "ret null",
+            "br %b1",
+        ],
+        "e6_scalar_return_temps.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 4",
+            "call @alm_tbl_get %v3 %v4 0 8",
+            "call @alm_tbl_free %v4",
+            "br %b1",
+            "phi %v9 %v3 %b0 0 %b2",
+            "call @alm_print_int %v9",
+            "call @alm_print_nl",
+            "ret null",
+            "br %b1",
+        ],
+        "e8_fn_scope_exit_localdecl.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 3",
+            "call @alm_tbl_get %v7 %v4 0 8",
+            "call @alm_print_int %v7",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v4",
+            "ret null",
+        ],
+        "e9_fn_scope_exit_assignment.lua" => &[
+            "br %b0",
+            "call @alm_tbl_new %v4 8 0",
+            "call @alm_tbl_set %v4 0 3",
+            "call @alm_tbl_get %v7 %v4 0 8",
+            "call @alm_print_int %v7",
+            "call @alm_print_nl",
+            "call @alm_tbl_free %v4",
+            "ret null",
+        ],
+        other => panic!("no frozen IR skeleton for {other}"),
+    };
+    skeleton_of(lines)
 }

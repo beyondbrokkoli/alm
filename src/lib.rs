@@ -11,7 +11,11 @@
 //! scope-death and root frees, and the return and break edges — the
 //! frees/keeps algebra the lowerer will emit — and the omni watcher,
 //! an `ALM_OMNI`-gated observer of the scope law that writes to
-//! stderr only, and only when enabled. Nothing here may change
+//! stderr only, and only when enabled. Layer 7 of the rebase adds the
+//! IR vocabulary (`src/ir`), the `[abi]` home, the lowerer that mints
+//! the program from the checked facts, and the observatory —
+//! `--dump-ir` renders what an instruction does, never the variant
+//! that carried it. Nothing here may change
 //! behavior relative to the mirror compiler.
 
 pub mod abi;

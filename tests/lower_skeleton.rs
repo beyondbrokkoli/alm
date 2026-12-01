@@ -51,29 +51,48 @@ fn case_text(name: &str) -> String {
 }
 
 /// The failure's receipt: the case, the first differing line, the two
-/// datums — never the whole skeleton.
+/// datums — never the whole skeleton. Three explicit cases: a first
+/// differing line, a line-count difference, and — lines equal — the
+/// counters and the symbols diff. The counters are minted inside the
+/// same `call`/`br`/`ret`/`phi` emitters that push the lines, so the
+/// third class is near-impossible; it is insurance, not a fix (the
+/// outside review's gap 1, adjudicated in `LAYER_NOTES.md` → L7).
 fn assert_skeleton_equal(name: &str, got: &common::Skeleton, want: &common::Skeleton) {
     if got == want {
         return;
     }
-    let mut detail = String::from("the skeletons differ");
+    let datums = format!(
+        "datums: alm strreg {:?} arg_kind {:?} — \
+         lock strreg {:?} arg_kind {:?}",
+        got.strreg, got.arg_kind, want.strreg, want.arg_kind
+    );
     for (i, (a, b)) in got.lines.iter().zip(want.lines.iter()).enumerate() {
         if a != b {
-            detail = format!("first differing line {i}:\n  alm : {a}\n  lock: {b}");
-            break;
+            panic!("{name}: first differing line {i}:\n  alm : {a}\n  lock: {b}\n  {datums}");
         }
     }
-    if got.lines.len() != want.lines.len() && detail == "the skeletons differ" {
-        detail = format!(
-            "line counts differ: alm {}, lock {}",
+    if got.lines.len() != want.lines.len() {
+        panic!(
+            "{name}: line counts differ: alm {}, lock {}\n  {datums}",
             got.lines.len(),
             want.lines.len()
         );
     }
     panic!(
-        "{name}: {detail}\n  datums: alm strreg {:?} arg_kind {:?} — \
-         lock strreg {:?} arg_kind {:?}",
-        got.strreg, got.arg_kind, want.strreg, want.arg_kind
+        "{name}: the lines are equal but the counters drift —\n  \
+         alm : (calls {}, brs {}, rets {}, phis {})\n  \
+         lock: (calls {}, brs {}, rets {}, phis {})\n  \
+         symbols alm: {:?}\n  symbols lock: {:?}\n  {datums}",
+        got.calls,
+        got.brs,
+        got.rets,
+        got.phis,
+        want.calls,
+        want.brs,
+        want.rets,
+        want.phis,
+        got.symbols,
+        want.symbols,
     );
 }
 
@@ -135,9 +154,15 @@ fn exe_locks_lower_standalone() {
             "{name}: an --exe case's FLAGS must arm standalone"
         );
         let program = lower_locked(name);
+        // The `args` half, pinned thin (the outside review's gap 2,
+        // adjudicated): `references_arg` reads the identifier `arg`, and
+        // none of the four --exe cases carries it — every corpus exe is
+        // `args: false`. The `true` branch has no corpus witness and the
+        // corpus is frozen: receipt, never pin. From 7.3 the goldens
+        // freeze `takes-arg` for these four dumps anyway.
         assert!(
-            matches!(program.entry, alm::ir::EntryKind::Exe { .. }),
-            "{name}: --exe arms EntryKind::Exe, got {:?}",
+            matches!(program.entry, alm::ir::EntryKind::Exe { args: false }),
+            "{name}: --exe arms EntryKind::Exe {{ args: false }}, got {:?}",
             program.entry
         );
         let got = ir_skeleton(&program);

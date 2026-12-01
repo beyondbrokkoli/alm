@@ -6,6 +6,7 @@ pub mod cell;
 pub mod instr;
 pub mod program;
 pub mod reg;
+mod render;
 
 pub use cell::*;
 pub use instr::*;
