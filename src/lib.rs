@@ -14,12 +14,14 @@
 //! stderr only, and only when enabled. Nothing here may change
 //! behavior relative to the mirror compiler.
 
+pub mod abi;
 pub mod analysis;
 pub mod ast;
 pub mod debug;
 pub mod diag;
 pub mod dump;
 pub mod elaborate;
+pub mod ir;
 pub mod lexer;
 pub mod parser;
 pub mod pipeline;
