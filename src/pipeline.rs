@@ -4,14 +4,15 @@
 //! mirror's pipeline.rs @ 87aca4c holds the whole compiler flow in one
 //! `compile`; alm grows stage by stage, so this file is that function's
 //! front half plus the L3 stages (the Modules splice and the walk-only
-//! Analyze). Everything after — the checker interleave, the ffi gate,
-//! lower, backend — lands with its layer; nothing is stubbed. No
+//! Analyze) and the L7 lowerer. Everything after — the backend — lands
+//! with its layer; nothing is stubbed. No
 //! `PipelineOpts` struct ever ports (audit P3): the surface rides
 //! `&Surface`, the module root is a plain parameter.
 
 use crate::analysis;
 use crate::ast::Stmt;
 use crate::diag::Diagnostic;
+use crate::ir;
 use crate::lexer;
 use crate::parser::Parser;
 use crate::require;
@@ -44,6 +45,7 @@ pub enum Stage {
     Modules,
     Ffi,
     Analyze,
+    Lower,
 }
 
 impl Stage {
@@ -54,6 +56,7 @@ impl Stage {
             Stage::Modules => "require splice (module amalgamation)",
             Stage::Ffi => "ffi gate (ffi.load is --exe-only)",
             Stage::Analyze => "shape analyzer + checker (one walk)",
+            Stage::Lower => "lowerer",
         }
     }
 }
@@ -139,6 +142,51 @@ pub fn analyze_stage(
         return Err((Stage::Ffi, vec![Diagnostic::bare(FFI_LOAD_EXE_ONLY)]));
     }
     Ok(Analyzed { ast, facts })
+}
+
+/// [lower] The lowerer: the checked facts and the spliced AST become
+/// the IR program. Mirror's tail, verbatim in order: `IrLowerer::new`
+/// → `lower_program` → the diagnostics check → `source_file` →
+/// `EntryKind::Exe { args: references_arg(&ast) }` under
+/// `standalone`. The backend call is L8's and is not written.
+pub fn lower_stage(
+    analyzed: &Analyzed,
+    surface: &Surface,
+    source_file: &Path,
+    standalone: bool,
+) -> Result<ir::IrProgram, (Stage, Vec<Diagnostic>)> {
+    let mut ir_lowerer = crate::lowerer::IrLowerer::new(&analyzed.facts, surface);
+    let mut ir_program = ir_lowerer.lower_program(&analyzed.ast);
+    if !ir_lowerer.diagnostics.is_empty() {
+        return Err((Stage::Lower, ir_lowerer.diagnostics));
+    }
+
+    ir_program.source_file = source_file.to_path_buf();
+    if standalone {
+        ir_program.entry = ir::EntryKind::Exe {
+            args: references_arg(&analyzed.ast),
+        };
+    }
+
+    Ok(ir_program)
+}
+
+fn references_arg(stmts: &[Stmt]) -> bool {
+    use crate::ast::NodeId;
+    use crate::visit::{Visitor, walk_stmts};
+    use std::convert::Infallible;
+
+    struct ArgRef(bool);
+    impl Visitor for ArgRef {
+        type Break = Infallible;
+        fn visit_identifier(&mut self, name: &str, _id: NodeId) -> Result<(), Self::Break> {
+            self.0 |= name == "arg";
+            Ok(())
+        }
+    }
+    let mut v = ArgRef(false);
+    let _ = walk_stmts(&mut v, stmts);
+    v.0
 }
 
 #[cfg(test)]

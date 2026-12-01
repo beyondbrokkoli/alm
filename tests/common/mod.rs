@@ -4,13 +4,18 @@
 //! — the allowance below is the module's, not any layer's.
 #![allow(dead_code)]
 
+use alm::abi::{ALM_ARG_NONE, AlmElem, elem_kind_code, elem_size};
 use alm::analysis::build_context;
 use alm::ast::{NodeId, Stmt};
+use alm::ir::{
+    BasicBlock, BlockId, CellGet, CellSet, CellSetFast, CmpRegs, Instruction, IrProgram, MoveRegs,
+    NumRegs, NumRegsRhs, PackRegs, PhiRegs, RegId, TableKey, Terminator, UnaryNum,
+};
 use alm::pipeline::front;
-use alm::shape::ShapeFacts;
+use alm::shape::{LayoutVerdict, ShapeFacts, Ty};
 use alm::source::SourceFile;
 use alm::surface::{Flag, Surface};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1449,4 +1454,883 @@ fn resolve_load_result(result: &str, ctx: &Ctx<'_>) -> String {
         return canonical_reg(lhs);
     }
     panic!("load result {result} is neither a %vN nor a Bool normalization");
+}
+
+// ————————————————————————————————————————————————————————————————————————
+// The alm side of the skeleton (7.2): the same canonical grammar over
+// `IrProgram` instead of `.ll` text (`L7_HARNESS.md` §4.2, §5). The
+// backend is the source of every shape here — the projection prints
+// what `M:backend.rs` prints, with the reader's canonicalizations
+// applied — and the reader is the judge: `ir_skeleton(program)` must
+// equal `lock_skeleton(name)` (or the oracle's fresh IR for the nine).
+// Scratch slots do not exist in `IrProgram`: six of the seven
+// transparent spellings are single-instruction field reads; only the
+// one-hop literal fold spans instructions, as one body-wide map.
+// ————————————————————————————————————————————————————————————————————————
+
+/// The pre-pass: every fact a kept line can need, collected in one
+/// scan. SSA uniqueness and block validity fail here, with the case's
+/// name — the reader's own checks, mirrored.
+struct IrFacts {
+    valid_blocks: BTreeSet<BlockId>,
+    defined_regs: BTreeSet<RegId>,
+    literals: BTreeMap<RegId, String>,
+    str_pool: BTreeSet<String>,
+}
+
+/// The register an instruction defines, if any — exhaustive over all
+/// 51 variants. `collect_facts` uses it for the SSA check.
+fn def_reg(instr: &Instruction) -> Option<RegId> {
+    match instr {
+        Instruction::LoadInt { target, .. } => Some(target.id),
+        Instruction::StrKey { target, .. } => Some(target.id),
+        Instruction::StrKeyConst { target, .. } => Some(target.id),
+        Instruction::LoadFloat { target, .. } => Some(target.id),
+        Instruction::LoadBool { target, .. } => Some(target.id),
+        Instruction::LoadAnyZero { target } => Some(target.id),
+        Instruction::LoadString { target, .. } => Some(target.id),
+        Instruction::StrLen { target, .. } => Some(target.id),
+        Instruction::StrConcat { target, .. } => Some(target.id),
+        Instruction::StrToNumber { target, .. } => Some(target.id),
+        Instruction::AnyLen { target, .. } => Some(target.id),
+        Instruction::TableLen { target, .. } => Some(target.id),
+        Instruction::AnyPack { target, .. } => Some(target.id),
+        Instruction::LoadNull { target } => Some(target.id),
+        Instruction::BindArgs { target } => Some(target.id),
+        Instruction::TableNew { target, .. } => Some(target.id),
+        Instruction::SysAllocCount { target } => Some(target.id),
+        Instruction::SysExecCount { target } => Some(target.id),
+        Instruction::AsyncCreate { target, .. } => Some(target.id),
+        Instruction::AsyncResume { target, .. } => Some(target.id),
+        Instruction::AsyncYield { target, .. } => Some(target.id),
+        Instruction::AsyncStatus { target, .. } => Some(target.id),
+        Instruction::AsyncClose { target, .. } => Some(target.id),
+        Instruction::FfiLoad { target, .. } => Some(target.id),
+        Instruction::FfiArgKind { target, .. } => Some(target.id),
+        Instruction::Sitofp { target, .. } => Some(target.id),
+        Instruction::Div { target, .. } => Some(target.id),
+        Instruction::Not { target, .. } => Some(target.id),
+        Instruction::Move(m) => Some(match m {
+            MoveRegs::Int { target, .. } => target.id,
+            MoveRegs::Float { target, .. } => target.id,
+            MoveRegs::Bool { target, .. } => target.id,
+            MoveRegs::Str { target, .. } => target.id,
+            MoveRegs::Ptr { target, .. } => target.id,
+            MoveRegs::Byte { target, .. } => target.id,
+            MoveRegs::Any { target, .. } => target.id,
+        }),
+        Instruction::TableGet(g) => Some(match g {
+            CellGet::Int { target, .. } => target.id,
+            CellGet::Float { target, .. } => target.id,
+            CellGet::Bool { target, .. } => target.id,
+            CellGet::Ptr { target, .. } => target.id,
+            CellGet::Byte { target, .. } => target.id,
+            CellGet::Any { target, .. } => target.id,
+        }),
+        Instruction::Add(n) | Instruction::Sub(n) | Instruction::Mul(n) => Some(match n {
+            NumRegs::Int { target, .. } => target.id,
+            NumRegs::Float { target, .. } => target.id,
+        }),
+        Instruction::IntDiv(n) | Instruction::Mod(n) => Some(match n {
+            NumRegsRhs::Int { target, .. } => target.id,
+            NumRegsRhs::Float { target, .. } => target.id,
+        }),
+        Instruction::Neg(u) => Some(match u {
+            UnaryNum::Int { target, .. } => target.id,
+            UnaryNum::Float { target, .. } => target.id,
+        }),
+        Instruction::Less(c) | Instruction::Leq(c) | Instruction::Geq(c) | Instruction::Eq(c) => {
+            Some(match c {
+                CmpRegs::Int { target, .. } => target.id,
+                CmpRegs::Float { target, .. } => target.id,
+                CmpRegs::Bool { target, .. } => target.id,
+                CmpRegs::Str { target, .. } => target.id,
+                CmpRegs::Ptr { target, .. } => target.id,
+                CmpRegs::Any { target, .. } => target.id,
+            })
+        }
+        Instruction::Phi(p) => Some(match p {
+            PhiRegs::Int { target, .. } => target.id,
+            PhiRegs::Float { target, .. } => target.id,
+            PhiRegs::Bool { target, .. } => target.id,
+            PhiRegs::Ptr { target, .. } => target.id,
+            PhiRegs::Any { target, .. } => target.id,
+        }),
+        Instruction::AssertGuard { .. }
+        | Instruction::ErrorRaise { .. }
+        | Instruction::TableReserve { .. }
+        | Instruction::TableReserveWidened { .. }
+        | Instruction::TableSetFast(_)
+        | Instruction::TableSet(_)
+        | Instruction::TableFree { .. }
+        | Instruction::TableFreeExcept { .. }
+        | Instruction::FfiCall { .. }
+        | Instruction::Print { .. } => None,
+    }
+}
+
+fn collect_facts(program: &IrProgram, where_: &str) -> IrFacts {
+    assert!(
+        !program.blocks.is_empty(),
+        "{where_}: a program with no blocks has no @alm_exec body"
+    );
+    let mut facts = IrFacts {
+        valid_blocks: BTreeSet::new(),
+        defined_regs: BTreeSet::new(),
+        literals: BTreeMap::new(),
+        str_pool: BTreeSet::new(),
+    };
+    for block in &program.blocks {
+        if !facts.valid_blocks.insert(block.id) {
+            panic!("{where_}: redefined block id b{}", block.id);
+        }
+        for (i, instr) in block.instrs.iter().enumerate() {
+            if let Some(reg) = def_reg(instr)
+                && !facts.defined_regs.insert(reg)
+            {
+                panic!(
+                    "{where_}: redefined %v{reg} (block b{}, instruction {i})",
+                    block.id
+                );
+            }
+            match instr {
+                // The five literal-load shapes the reader folds, one
+                // hop only: `add i64 0, C` (LoadInt and StrKeyConst
+                // alike), `fadd double 0.0, X`, `or i1 0, B`,
+                // `inttoptr i64 0 to ptr` (null), `add i128 0, 0`.
+                Instruction::LoadInt { target, val } => {
+                    facts.literals.insert(target.id, val.to_string());
+                }
+                Instruction::StrKeyConst { target, val } => {
+                    facts.literals.insert(target.id, val.to_string());
+                }
+                Instruction::LoadFloat { target, val } => {
+                    facts.literals.insert(target.id, format!("{val:?}"));
+                }
+                Instruction::LoadBool { target, val } => {
+                    facts
+                        .literals
+                        .insert(target.id, (if *val { "1" } else { "0" }).to_string());
+                }
+                Instruction::LoadAnyZero { target } => {
+                    facts.literals.insert(target.id, "0".to_string());
+                }
+                Instruction::LoadNull { target } => {
+                    facts.literals.insert(target.id, "null".to_string());
+                }
+                // A string's pooled handle is a register, never a
+                // literal — its bytes enter the strtab pool.
+                Instruction::LoadString { val, .. } => {
+                    facts.str_pool.insert(val.clone());
+                }
+                // NOTE for the day FfiCall support lands: the backend
+                // pools `FfiCall.sym` in the same strtab (its dedup
+                // differs — it pushes every sym). Moot while FfiCall
+                // fails loudly below.
+                _ => {}
+            }
+        }
+    }
+    facts
+}
+
+/// The canonical line builders. `lines` and the counters can only
+/// move together: each builder pushes its one line and bumps its one
+/// count.
+struct Emitter<'a> {
+    facts: &'a IrFacts,
+    sk: Skeleton,
+    where_: String,
+}
+
+impl Emitter<'_> {
+    /// One operand: the one-hop literal fold, or the raw `%vN`.
+    fn op(&self, reg: RegId) -> String {
+        assert!(
+            self.facts.defined_regs.contains(&reg),
+            "{}: operand %v{reg} has no definition in the program",
+            self.where_
+        );
+        self.facts
+            .literals
+            .get(&reg)
+            .cloned()
+            .unwrap_or_else(|| format!("%v{reg}"))
+    }
+
+    fn key(&self, key: &TableKey) -> String {
+        self.op(key.id())
+    }
+
+    fn call(&mut self, sym: &str, result: Option<String>, operands: Vec<String>) {
+        assert!(
+            SKELETON_SYMBOLS.contains(&sym),
+            "{}: unknown skeleton symbol @{sym}",
+            self.where_
+        );
+        let mut parts = Vec::new();
+        if let Some(result) = result {
+            parts.push(result);
+        }
+        parts.extend(operands);
+        self.sk.lines.push(if parts.is_empty() {
+            format!("call @{sym}")
+        } else {
+            format!("call @{sym} {}", parts.join(" "))
+        });
+        self.sk.calls += 1;
+        *self.sk.symbols.entry(sym.to_string()).or_default() += 1;
+    }
+
+    fn br(&mut self, cond: Option<String>, target: BlockId, false_block: Option<BlockId>) {
+        assert!(
+            self.facts.valid_blocks.contains(&target),
+            "{}: branch to unknown block b{target}",
+            self.where_
+        );
+        let mut parts = Vec::new();
+        if let Some(cond) = cond {
+            parts.push(cond);
+        }
+        parts.push(format!("%b{target}"));
+        if let Some(false_block) = false_block {
+            assert!(
+                self.facts.valid_blocks.contains(&false_block),
+                "{}: branch to unknown block b{false_block}",
+                self.where_
+            );
+            parts.push(format!("%b{false_block}"));
+        }
+        self.sk.lines.push(format!("br {}", parts.join(" ")));
+        self.sk.brs += 1;
+    }
+
+    fn ret(&mut self, value: String) {
+        self.sk.lines.push(format!("ret {value}"));
+        self.sk.rets += 1;
+    }
+
+    fn phi(&mut self, target: RegId, args: impl ExactSizeIterator<Item = (BlockId, RegId)>) {
+        let args: Vec<(BlockId, RegId)> = args.collect();
+        assert!(
+            !args.is_empty(),
+            "{}: phi %v{target} with no incoming pairs",
+            self.where_
+        );
+        let mut parts = vec![format!("%v{target}")];
+        for (block, reg) in &args {
+            assert!(
+                self.facts.valid_blocks.contains(block),
+                "{}: phi %v{target} takes an unknown block b{block}",
+                self.where_
+            );
+            parts.push(self.op(*reg));
+            parts.push(format!("%b{block}"));
+        }
+        self.sk.lines.push(format!("phi {}", parts.join(" ")));
+        self.sk.phis += 1;
+    }
+
+    fn emit_block(&mut self, block: &BasicBlock) {
+        for (i, instr) in block.instrs.iter().enumerate() {
+            if let Instruction::TableSetFast(fast) = instr {
+                // The backend asserts the invariant itself
+                // (`M:backend.rs:825–833`): a fast store ends its
+                // block, the block jumps to its own continuation, and
+                // the store's `br` prints inside the store — the
+                // terminator is not printed twice.
+                assert!(
+                    i + 1 == block.instrs.len(),
+                    "{}: a fast store must end its block (b{})",
+                    self.where_,
+                    block.id
+                );
+                match &block.terminator {
+                    Some(Terminator::Jump(b)) if *b == fast.cont() => {}
+                    other => panic!(
+                        "{}: a fast store's block must jump to its own \
+                         continuation — block b{} ends in {other:?} but the \
+                         store continues to b{}",
+                        self.where_,
+                        block.id,
+                        fast.cont()
+                    ),
+                }
+                self.emit_fast_store(fast);
+                self.br(None, fast.cont(), None);
+                return;
+            }
+            self.emit_instr(instr);
+        }
+        self.emit_term(&block.terminator);
+    }
+
+    fn emit_fast_store(&mut self, fast: &CellSetFast) {
+        let (table, index, value, row_symbol, any_face, layout, cont) = match fast {
+            CellSetFast::Int {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, false, false, layout, *cont),
+            CellSetFast::Float {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, false, false, layout, *cont),
+            CellSetFast::Bool {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, false, false, layout, *cont),
+            CellSetFast::Byte {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, false, false, layout, *cont),
+            CellSetFast::Row {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, true, false, layout, *cont),
+            CellSetFast::Handle {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, false, false, layout, *cont),
+            CellSetFast::Any {
+                table,
+                index,
+                value,
+                layout,
+                cont,
+            } => (table, index, value.id, false, true, layout, *cont),
+        };
+        match layout {
+            LayoutVerdict::Dense => {
+                // Dense prints no call: a raw GEP store the reader drops.
+            }
+            LayoutVerdict::Sparse => {
+                // The checked call names the face — `checked_store`
+                // (`M:backend.rs:1672–1700`).
+                let sym = if any_face {
+                    "alm_tbl_set_any"
+                } else if row_symbol {
+                    "alm_tbl_set_row"
+                } else {
+                    "alm_tbl_set"
+                };
+                self.call(
+                    sym,
+                    None,
+                    vec![self.op(table.id), self.op(index.id), self.op(value)],
+                );
+            }
+            LayoutVerdict::Growing | LayoutVerdict::BoundsFail => panic!(
+                "{}: a fast store on a {layout:?} layout has no corpus \
+                 witness — the growing split's labels are unpinned",
+                self.where_
+            ),
+        }
+        let _ = cont;
+    }
+
+    fn emit_term(&mut self, term: &Option<Terminator>) {
+        match term {
+            Some(Terminator::Jump(b)) => self.br(None, *b, None),
+            Some(Terminator::Branch {
+                cond,
+                true_block,
+                false_block,
+            }) => self.br(Some(self.op(cond.id)), *true_block, Some(*false_block)),
+            Some(Terminator::Return(v)) => self.ret(self.op(v.id)),
+            Some(Terminator::Halt) | None => self.ret("null".to_string()),
+        }
+    }
+
+    fn emit_instr(&mut self, instr: &Instruction) {
+        match instr {
+            // Literal loads, moves and the scalar arithmetic print no
+            // kept line (the reader drops them; `%vN.bz` is the one
+            // mangled temp that survives, below).
+            Instruction::LoadInt { .. }
+            | Instruction::StrKeyConst { .. }
+            | Instruction::LoadFloat { .. }
+            | Instruction::LoadBool { .. }
+            | Instruction::LoadAnyZero { .. }
+            | Instruction::LoadString { .. }
+            | Instruction::LoadNull { .. }
+            | Instruction::BindArgs { .. }
+            | Instruction::Move(_)
+            | Instruction::Add(_)
+            | Instruction::Sub(_)
+            | Instruction::Mul(_)
+            | Instruction::Sitofp { .. }
+            | Instruction::Div { .. }
+            | Instruction::Neg(_)
+            | Instruction::Not { .. } => {}
+            Instruction::StrKey { target, s } => self.call(
+                "alm_str_key",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(s.id)],
+            ),
+            Instruction::StrLen { target, s } => self.call(
+                "alm_str_len",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(s.id)],
+            ),
+            Instruction::StrConcat { target, l, r } => self.call(
+                "alm_str_concat",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(l.id), self.op(r.id)],
+            ),
+            Instruction::StrToNumber { target, s } => self.call(
+                "alm_str_tonumber",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(s.id)],
+            ),
+            Instruction::AssertGuard { cond, msg } => self.call(
+                "alm_assert_guard",
+                None,
+                vec![self.op(cond.id), self.op(msg.id)],
+            ),
+            Instruction::ErrorRaise { msg } => {
+                self.call("alm_error_raise", None, vec![self.op(msg.id)])
+            }
+            Instruction::AnyLen { target, source } => self.call(
+                "alm_any_len",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(source.id)],
+            ),
+            Instruction::TableLen { target, table } => self.call(
+                "alm_tbl_len",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(table.id)],
+            ),
+            Instruction::AnyPack { target, source } => match source {
+                PackRegs::Int(r) => self.call(
+                    "alm_any_from_int",
+                    Some(format!("%v{}", target.id)),
+                    vec![self.op(r.id)],
+                ),
+                PackRegs::Float(r) => self.call(
+                    "alm_any_from_float",
+                    Some(format!("%v{}", target.id)),
+                    vec![self.op(r.id)],
+                ),
+                // The backend zexts the Bool into a temp named after
+                // the TARGET (`%v{t}.bz`) and calls with that spelling;
+                // the reader keeps it verbatim.
+                PackRegs::Bool(_) => self.call(
+                    "alm_any_from_bool",
+                    Some(format!("%v{}", target.id)),
+                    vec![format!("%v{}.bz", target.id)],
+                ),
+                PackRegs::Str(r) => self.call(
+                    "alm_any_from_str",
+                    Some(format!("%v{}", target.id)),
+                    vec![self.op(r.id)],
+                ),
+            },
+            Instruction::TableNew {
+                target,
+                elem,
+                flags,
+            } => {
+                let byte = flags | (elem_kind_code(elem) << 1);
+                self.call(
+                    "alm_tbl_new",
+                    Some(format!("%v{}", target.id)),
+                    vec![elem_size(elem).to_string(), byte.to_string()],
+                );
+            }
+            Instruction::TableGet(g) => {
+                let (target, table, index, any_face) = match g {
+                    CellGet::Int {
+                        target,
+                        table,
+                        index,
+                    } => (target.id, table.id, index, false),
+                    CellGet::Float {
+                        target,
+                        table,
+                        index,
+                    } => (target.id, table.id, index, false),
+                    CellGet::Bool {
+                        target,
+                        table,
+                        index,
+                    } => (target.id, table.id, index, false),
+                    CellGet::Ptr {
+                        target,
+                        table,
+                        index,
+                    } => (target.id, table.id, index, false),
+                    CellGet::Byte {
+                        target,
+                        table,
+                        index,
+                    } => (target.id, table.id, index, false),
+                    CellGet::Any {
+                        target,
+                        table,
+                        index,
+                    } => (target.id, table.id, index, true),
+                };
+                let (sym, esize) = if any_face {
+                    (
+                        match index {
+                            TableKey::Int(_) => "alm_tbl_get_any",
+                            TableKey::Str(_) => "alm_tbl_get_any_skey",
+                        },
+                        None,
+                    )
+                } else {
+                    (
+                        match index {
+                            TableKey::Int(_) => "alm_tbl_get",
+                            TableKey::Str(_) => "alm_tbl_get_skey",
+                        },
+                        // The cell repr's width, not `elem_size`: the
+                        // Byte face is one byte even where the elem
+                        // face's `elem_size` says eight (the backend
+                        // prints `E::esize()`).
+                        Some(match g {
+                            CellGet::Bool { .. } | CellGet::Byte { .. } => 1u64,
+                            _ => 8,
+                        }),
+                    )
+                };
+                let mut operands = vec![self.op(table), self.key(index)];
+                if let Some(esize) = esize {
+                    operands.push(esize.to_string());
+                }
+                self.call(sym, Some(format!("%v{target}")), operands);
+            }
+            Instruction::TableSet(s) => {
+                let (table, index, value, is_row, any_face) = match s {
+                    CellSet::Int {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, false, false),
+                    CellSet::Float {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, false, false),
+                    CellSet::Bool {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, false, false),
+                    CellSet::Row {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, true, false),
+                    CellSet::Handle {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, false, false),
+                    CellSet::Byte {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, false, false),
+                    CellSet::Any {
+                        table,
+                        index,
+                        value,
+                    } => (table.id, index, value.id, false, true),
+                };
+                // The skey path has one symbol for both faces —
+                // string keys live in the reserved positive range,
+                // so there is no refuse arm (the backend's match).
+                let sym = if any_face {
+                    match index {
+                        TableKey::Int(_) => "alm_tbl_set_any",
+                        TableKey::Str(_) => "alm_tbl_set_any_skey",
+                    }
+                } else {
+                    match (is_row, index) {
+                        (_, TableKey::Str(_)) => "alm_tbl_set_skey",
+                        (true, _) => "alm_tbl_set_row",
+                        (false, _) => "alm_tbl_set",
+                    }
+                };
+                self.call(
+                    sym,
+                    None,
+                    vec![self.op(table), self.key(index), self.op(value)],
+                );
+            }
+            Instruction::TableSetFast(_) => {
+                panic!(
+                    "{}: a fast store reached the plain instruction walk — \
+                     it only emits as its block's last instruction",
+                    self.where_
+                );
+            }
+            Instruction::TableFree { table } => {
+                self.call("alm_tbl_free", None, vec![self.op(table.id)]);
+            }
+            Instruction::TableFreeExcept { table, keeps } => {
+                // One keep names `alm_tbl_free_except`; two or more
+                // name `…_n` with the count last — the keeps ride the
+                // `%kfN` alloca in order (`M:backend.rs:616–640`).
+                assert!(
+                    !keeps.is_empty(),
+                    "{}: a TableFreeExcept with no keeps — a plain \
+                     TableFree is the instruction for that",
+                    self.where_
+                );
+                if keeps.len() == 1 {
+                    self.call(
+                        "alm_tbl_free_except",
+                        None,
+                        vec![self.op(table.id), self.op(keeps[0].id)],
+                    );
+                } else {
+                    let mut operands: Vec<String> = vec![self.op(table.id)];
+                    operands.extend(keeps.iter().map(|k| self.op(k.id)));
+                    operands.push(keeps.len().to_string());
+                    self.call("alm_tbl_free_except_n", None, operands);
+                }
+            }
+            Instruction::TableReserve { table, bound } => self.call(
+                "alm_tbl_reserve",
+                None,
+                vec![self.op(table.id), self.op(bound.id)],
+            ),
+            Instruction::TableReserveWidened {
+                table,
+                bound,
+                offset,
+            } => self.call(
+                "alm_tbl_reserve_widened",
+                None,
+                vec![self.op(table.id), self.op(bound.id), self.op(offset.id)],
+            ),
+            Instruction::SysAllocCount { target } => {
+                self.call("sys_alloc_count", Some(format!("%v{}", target.id)), vec![]);
+            }
+            Instruction::SysExecCount { target } => {
+                self.call("sys_exec_count", Some(format!("%v{}", target.id)), vec![]);
+            }
+            Instruction::AsyncCreate { target, lib } => self.call(
+                "alm_coro_create",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(lib.id)],
+            ),
+            Instruction::AsyncResume {
+                target,
+                handle,
+                args,
+            } => self.call(
+                "alm_coro_resume",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(handle.id), self.op(args.id)],
+            ),
+            Instruction::AsyncYield { target, value } => self.call(
+                "alm_coro_yield",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(value.id)],
+            ),
+            Instruction::AsyncStatus { target, handle } => self.call(
+                "alm_coro_status",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(handle.id)],
+            ),
+            Instruction::AsyncClose { target, handle } => self.call(
+                "alm_coro_close",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(handle.id)],
+            ),
+            Instruction::FfiLoad { target, path } => self.call(
+                "alm_ffi_load",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(path.id)],
+            ),
+            Instruction::FfiArgKind { target, lib } => self.call(
+                "alm_ffi_arg_kind",
+                Some(format!("%v{}", target.id)),
+                vec![self.op(lib.id)],
+            ),
+            // The backend prints the ffi symbol through the strtab's
+            // global — a spelling the reader never resolved, with no
+            // lock witness. Fail loudly; never guess (`§4.2`).
+            Instruction::FfiCall { .. } => panic!(
+                "{}: FfiCall has no lock witness and its .ll spelling is \
+                 unpinned — failing loudly, never guessing",
+                self.where_
+            ),
+            // The div-zero guard: a zero divisor is a runtime trap, so
+            // a statically non-zero constant divisor skips the guard —
+            // `Some(k) if k != 0` vs everything else, exactly the
+            // backend's match (`M:backend.rs:1809–1826`, `mod_op`
+            // alike). One argument: the divisor.
+            Instruction::IntDiv(n) | Instruction::Mod(n) => match n {
+                NumRegsRhs::Int {
+                    right, rhs_const, ..
+                } if !matches!(rhs_const, Some(k) if *k != 0) => {
+                    self.call("alm_div_zero_guard", None, vec![self.op(right.id)]);
+                }
+                _ => {}
+            },
+            // The backend's `cmp_regs` sends every Any-face comparison
+            // to `alm_any_eq` (`M:backend.rs:1445–1490`) — the result
+            // is `%a{target}.eq`, canonicalized to `%v{target}`.
+            Instruction::Less(c)
+            | Instruction::Leq(c)
+            | Instruction::Geq(c)
+            | Instruction::Eq(c) => {
+                if let CmpRegs::Any {
+                    target,
+                    left,
+                    right,
+                } = c
+                {
+                    self.call(
+                        "alm_any_eq",
+                        Some(format!("%v{}", target.id)),
+                        vec![self.op(left.id), self.op(right.id)],
+                    );
+                }
+            }
+            Instruction::Phi(p) => match p {
+                PhiRegs::Int { target, args } => {
+                    self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
+                }
+                PhiRegs::Float { target, args } => {
+                    self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
+                }
+                PhiRegs::Bool { target, args } => {
+                    self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
+                }
+                PhiRegs::Ptr { target, args } => {
+                    self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
+                }
+                PhiRegs::Any { target, args } => {
+                    self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
+                }
+            },
+            Instruction::Print { operands } => {
+                for (i, (reg, ty)) in operands.iter().enumerate() {
+                    if i > 0 {
+                        self.call("alm_print_sep", None, vec![]);
+                    }
+                    match ty {
+                        Ty::Int => self.call("alm_print_int", None, vec![self.op(*reg)]),
+                        Ty::Flt => self.call("alm_print_float", None, vec![self.op(*reg)]),
+                        Ty::Bool => self.call("alm_print_bool", None, vec![self.op(*reg)]),
+                        Ty::Str => self.call("alm_print_string", None, vec![self.op(*reg)]),
+                        Ty::Any => self.call("alm_any_print", None, vec![self.op(*reg)]),
+                        // The undecided operand prints as a literal 0 —
+                        // the register is ignored (`M:backend.rs:803`).
+                        Ty::Unknown(_) => {
+                            self.call("alm_print_int", None, vec!["0".to_string()]);
+                        }
+                        Ty::Tbl(_) => panic!("{}: tables cannot be printed", self.where_),
+                        Ty::Ffi | Ty::FfiLib | Ty::Async => {
+                            panic!("{}: the module surfaces cannot be printed", self.where_)
+                        }
+                        Ty::Closure(_) => panic!("{}: closures cannot be printed", self.where_),
+                        Ty::Pending | Ty::Conflict => {
+                            unreachable!("flow state never rides the artifact path")
+                        }
+                    }
+                }
+                self.call("alm_print_nl", None, vec![]);
+            }
+        }
+    }
+}
+
+/// The alm side of the skeleton: §4.2's grammar over `IrProgram`. The
+/// two backend-minted datums ride the same way the reader reads them:
+/// `arg_kind` is the boundary elem's kind code (−1 when absent), and
+/// `strreg` is the string pool's size, `None` when empty — the
+/// registry is emitted only when non-empty (`M:backend.rs:927–945`).
+pub fn ir_skeleton(program: &IrProgram) -> Skeleton {
+    let where_ = program.source_file.display().to_string();
+    let facts = collect_facts(program, &where_);
+    let sk = Skeleton {
+        strreg: (!facts.str_pool.is_empty()).then_some(facts.str_pool.len() as u64),
+        arg_kind: Some(program.boundary_elem.map_or(ALM_ARG_NONE, AlmElem::kind)),
+        ..Skeleton::default()
+    };
+    let mut em = Emitter {
+        facts: &facts,
+        sk,
+        where_,
+    };
+    // The backend's entry prologue: `entry:` ends in one `br label
+    // %b0` (`M:backend.rs:882–887`) — the census counts it.
+    assert_eq!(
+        program.blocks[0].id, 0,
+        "{}: the entry block is b0, got b{}",
+        em.where_, program.blocks[0].id
+    );
+    em.br(None, program.blocks[0].id, None);
+    for block in &program.blocks {
+        em.emit_block(block);
+    }
+    em.sk
+}
+
+/// The 7.2 driver: front + splice + walk + checker + lowerer on the
+/// sweep's 64 MiB thread, under `catch_unwind` — a panic maps to
+/// `Stage::Panicked` exactly as the analysis legs do. The case's FLAGS
+/// ride along, and `module_root()` anchors the splice as always.
+pub fn lowered(
+    path: String,
+    text: String,
+    walk_pins: bool,
+) -> Result<alm::ir::IrProgram, (alm::pipeline::Stage, String)> {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || {
+            let surface = surface_flags_of(&text);
+            let standalone = standalone_of(&text);
+            let source_path = PathBuf::from(&path);
+            let src = SourceFile::new(path, text);
+            let root = module_root();
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let analyzed = alm::pipeline::analyze_stage(
+                    &src,
+                    &surface,
+                    Some(&root),
+                    walk_pins,
+                    standalone,
+                )?;
+                alm::pipeline::lower_stage(&analyzed, &surface, &source_path, standalone)
+            })) {
+                Ok(Ok(program)) => Ok(program),
+                Ok(Err((stage, diags))) => {
+                    let text = diags
+                        .iter()
+                        .map(|d| d.render())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Err((stage, text))
+                }
+                Err(_) => Err((alm::pipeline::Stage::Panicked, String::new())),
+            }
+        })
+        .expect("spawn sweep thread")
+        .join()
+        .unwrap_or_else(|_| Err((alm::pipeline::Stage::Panicked, "thread panicked".into())))
 }

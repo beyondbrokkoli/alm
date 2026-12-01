@@ -10,7 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, PartialEq, Debug)]
 pub enum Keep {
     Name(String),
-    #[allow(dead_code)]
     Ghost(usize),
 }
 
@@ -192,16 +191,17 @@ impl InstanceId {
 
 /// [ownership] One call expansion's record. The checker writes it as
 /// the expansion runs; the lowerer (L7) reads the ret/env/key-lane/
-/// access faces to lower each site against its instance. (The whole
-/// struct rides `#[allow(dead_code)]` until then — mirror's readers
-/// are the lowerer's files.)
-#[allow(dead_code)]
+/// access faces to lower each site against its instance.
 #[derive(Clone, Debug)]
 pub struct InstanceInfo {
+    #[allow(dead_code)]
     pub call: Option<NodeId>,
     pub fn_node: Option<NodeId>,
+    #[allow(dead_code)]
     pub params: Vec<String>,
+    #[allow(dead_code)]
     pub body: Vec<Stmt>,
+    #[allow(dead_code)]
     pub frame_base: usize,
     pub break_base: usize,
     pub env_face: Option<BTreeMap<String, Ty>>,
@@ -225,7 +225,6 @@ pub struct InstanceInfo {
 pub struct ShapeFacts {
     pub sites: BTreeMap<NodeId, usize>,
     pub elems: Vec<Ty>,
-    #[allow(dead_code)]
     pub layouts: Vec<LayoutVerdict>,
     pub free_sites: BTreeSet<NodeId>,
     pub free_keeps: BTreeMap<NodeId, Vec<Keep>>,
@@ -267,29 +266,18 @@ pub struct ShapeFacts {
     /// Every fn literal's body-scope walk depth: the index its body
     /// scope occupies on the walk stack at the definition site.
     pub fn_body_depths: BTreeMap<NodeId, usize>,
-    // — the checker-minted families (L4). Every lowerer-consumed field
-    // rides #[allow(dead_code)] until L7 reads it; `ffi_verbs` has its
-    // reader now — the pipeline's ffi gate.
-    #[allow(dead_code)]
+    // — the checker-minted families (L4). `ffi_verbs` has its reader
+    // in the pipeline's ffi gate; the lowerer reads the rest at 7.2.
     pub boundary_elem: Option<Ty>,
-    #[allow(dead_code)]
     pub local_types: BTreeMap<(NodeId, InstanceId, String), Ty>,
-    #[allow(dead_code)]
     pub fn_defs: BTreeMap<NodeId, FnDef>,
-    #[allow(dead_code)]
     pub env_faces: BTreeMap<NodeId, BTreeMap<String, Ty>>,
-    #[allow(dead_code)]
     pub env_face_depths: BTreeMap<NodeId, BTreeMap<String, usize>>,
-    #[allow(dead_code)]
     pub closure_fields: BTreeMap<(usize, String), NodeId>,
-    #[allow(dead_code)]
     pub call_fns: BTreeMap<NodeId, BTreeSet<NodeId>>,
     pub ffi_verbs: BTreeMap<NodeId, FfiVerb>,
-    #[allow(dead_code)]
     pub builtin_verbs: BTreeMap<NodeId, BuiltinVerb>,
-    #[allow(dead_code)]
     pub ffi_mints: BTreeMap<NodeId, FfiMint>,
-    #[allow(dead_code)]
     pub instances: BTreeMap<InstanceId, InstanceInfo>,
     pub ctor_lines: Vec<usize>,
     #[allow(dead_code)]

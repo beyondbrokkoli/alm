@@ -23,6 +23,7 @@ pub mod dump;
 pub mod elaborate;
 pub mod ir;
 pub mod lexer;
+pub mod lowerer;
 pub mod parser;
 pub mod pipeline;
 pub mod require;

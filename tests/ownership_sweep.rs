@@ -2,8 +2,8 @@
 //! whole corpus the exit-fate families obey their structural laws,
 //! are a pure function of the source, never panic, and count what the
 //! frozen oracle's own trace plate says it minted (L6_HARNESS.md
-//! §3–§4). mirror's leg diffs emitted IR; that oracle is L7's, so the
-//! plate counts the facts until then, and the pins
+//! §3–§4). mirror's leg diffs emitted IR; the skeleton replaced the
+//! plate, so the plate counts the facts until then, and the pins
 //! (`ownership_pins.rs`) hold the contents the plate cannot see.
 //!
 //! The oracle-plate reader's own pin rides first; it was green before

@@ -11,7 +11,8 @@ pub struct Surface {
 
 impl Surface {
     /// [index-base] The base the parser's ctor-key mint shifts by.
-    /// Read at that seam only.
+    /// Read at that seam only; the lowerer's key seam (`lower_index_key`)
+    /// is its second reader.
     pub fn index_base(&self) -> i64 {
         self.index_base
     }
