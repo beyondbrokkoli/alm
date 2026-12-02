@@ -58,41 +58,6 @@ pub fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The oracle's surface boundary: mirror `87aca4c` predates `--len`
-/// (13.0's alm-only law), so corpus files carrying it sit outside the
-/// frozen oracle's contract. The oracle-consuming corpus walks skip
-/// them under the pinned count — their parity duty lives in
-/// `len_run_pins`, the corpus EXPECTs, and the LuaJIT judge. Dies with
-/// the oracle targets (14.3–14.5).
-pub fn beyond_oracle_surface(text: &str) -> bool {
-    text.lines()
-        .find_map(|l| l.strip_prefix("-- FLAGS:"))
-        .is_some_and(|flags| flags.split_whitespace().any(|w| w.starts_with("--len=")))
-}
-
-pub const BEYOND_ORACLE_SURFACE: usize = 9;
-
-/// The corpus walk the oracle-consuming sweeps share: alm's full pool,
-/// minus the beyond-oracle-surface files, the skip pinned by count.
-pub fn oracle_corpus_files() -> Vec<PathBuf> {
-    let mut all = Vec::new();
-    collect_lua_files(&cases_dir(), &mut all);
-    all.sort();
-    let before = all.len();
-    all.retain(|path| {
-        std::fs::read_to_string(path)
-            .map(|text| !beyond_oracle_surface(&text))
-            .unwrap_or(true)
-    });
-    assert_eq!(
-        before - all.len(),
-        BEYOND_ORACLE_SURFACE,
-        "the beyond-oracle-surface skip moved: {} files carry --len",
-        before - all.len(),
-    );
-    all
-}
-
 /// The deterministic xorshift64* generator (mirror's property harness,
 /// verbatim) — the mutation and purity legs' base pool.
 pub struct Rng(u64);

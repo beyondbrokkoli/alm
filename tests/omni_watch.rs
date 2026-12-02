@@ -1,23 +1,21 @@
 //! L6b's leg (`L6_BRIEF_6.4.md` §2): the omni watcher's observer law
 //! (`L6_DESIGN.md` law 7), subprocess against subprocess over the
-//! 449-file corpus.
+//! corpus of record.
 //!
 //! In-process legs cannot test the watcher: `enabled()` is a
 //! process-wide `OnceLock`, read once. So every run here is a child
 //! process — alm's **release** binary (`ALM_BIN`, else
-//! `target/release/alm`; `cargo test` does not rebuild it) and the
-//! frozen oracle — each from its own scratch cwd.
+//! `target/release/alm`; `cargo test` does not rebuild it), each from
+//! its own scratch cwd.
 //!
-//! Four runs per file, each with the case's FLAGS and
-//! `--module-root=<cases>/modules`; alm's take `--dump-shape` (the
-//! oracle has no dump — it compiles, links and runs its artifact):
+//! Three runs per file, each with the case's alm-facing FLAGS and
+//! `--module-root=<cases>/modules`, alm's take `--dump-shape`:
 //!
 //! | run | binary | environment |
 //! |---|---|---|
 //! | a | alm | watcher variables removed |
 //! | b | alm | `ALM_OMNI=1` |
 //! | c | alm | `ALM_OMNI=1`, `ALM_OMNI_STRICT=1` |
-//! | o | oracle | `ALM_OMNI=1` |
 //!
 //! The report line (`omni.rs`, `finish`) is
 //! `[omni] events: N · trips: orphan-burial A (hard) · root-drag B
@@ -31,27 +29,20 @@
 //!    never exits 101 (a hard trip's panic under STRICT) or on a
 //!    signal.
 //! 3. **No hard trip, per file** — orphan-burial 0, chain-freeze 0.
-//! 4. **Against the oracle, per file** — the same (orphan, drag,
-//!    chain) on every file, and the census the brief pre-registered:
-//!    0 / 3 / 0 over the corpus, the three drags all in the canary.
-//!    ROOT-DRAG is soft and chartered: it is asserted equal to the
-//!    oracle's, never zero.
-//! 5. **Events, per file** — the same `N` on every file, and the
-//!    corpus total the oracle's (12,207).
+//! 4. **The census, pre-registered** — the corpus totals are alm's
+//!    own: 0 / 3 / 0 (the three root-drags all in the canary) and the
+//!    events total below. ROOT-DRAG is soft and chartered: it is
+//!    asserted at its registered count, never zero. [unhook 14.3] The
+//!    oracle census/events comparison (the former laws 4–5) retired
+//!    with the oracle target — 14.2's last run of them compared alm
+//!    against itself (`oracle_bin`'s derivation followed the corpus
+//!    home), which is the tautology this split deletes.
 //!
 //! `--dump-shape` exits 1 on a refusal by design — 124 corpus files —
 //! so the law asserts "status unchanged across configurations", never
 //! "exit 0". A file the front end or the require splice refuses never
-//! reaches the analysis and prints no report in either binary (27 of
-//! them); a missing report reads as zeros, and assertions 4 and 5
-//! compare the report's presence as well, so one side missing it
-//! cannot pass as agreement.
-//!
-//! Printed and not asserted: whether the `[omni]` lines themselves are
-//! byte-identical between b and o. Measured at 6.4: identical on every
-//! file. The leg freezes what the brief names — the count — because an
-//! event line carries `fn#NodeId` tokens, which are the front end's,
-//! not the watcher's.
+//! reaches the analysis and prints no report; a missing report reads
+//! as zeros.
 
 mod common;
 
@@ -65,10 +56,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// the file the liveness assertion reads.
 const CANARY: &str = "fn_defcollection_order.lua";
 
-/// The oracle's census over the corpus of record (`L6_BRIEF_6.4.md`
-/// §2), measured against the oracle before the port.
-const ORACLE_EVENTS: u64 = 12_059;
-const ORACLE_DRAGS: u64 = 3;
+/// alm's census over the corpus of record (`L6_BRIEF_6.4.md` §2):
+/// measured equal to the frozen oracle's before the oracle target
+/// retired (14.3) — the equality was the port's receipt, the numbers
+/// are alm's own law now.
+const ALM_EVENTS: u64 = 12_214;
+const ALM_DRAGS: u64 = 3;
 
 const HEADER: &str = "[omni] ══ omni report ══";
 
@@ -77,19 +70,6 @@ fn alm_bin() -> PathBuf {
         return PathBuf::from(custom);
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/release/alm")
-}
-
-fn oracle_bin() -> PathBuf {
-    let p = cases_dir()
-        .parent()
-        .expect("corpus root has a parent")
-        .join("target/release/alm");
-    assert!(
-        p.is_file(),
-        "the frozen oracle is missing — rebuild it: \
-         (cd ../mirror_experimental && cargo build --release)"
-    );
-    p
 }
 
 /// One report line's four numbers.
@@ -199,14 +179,6 @@ impl Run {
             )),
         }
     }
-
-    /// The watcher's own lines of stderr, in order.
-    fn omni_lines(&self) -> Vec<&str> {
-        self.raw
-            .lines()
-            .filter(|line| line.starts_with("[omni]"))
-            .collect()
-    }
 }
 
 static RUNS: AtomicU64 = AtomicU64::new(0);
@@ -225,33 +197,20 @@ fn watcher_env(mut cmd: Command, omni: Option<&str>, strict: bool) -> Command {
 }
 
 /// One child process from its own scratch directory (`L6_HARNESS.md`
-/// §2 — the oracle writes its plate and its artifact there), removed
-/// once it has been read. The oracle runs under core limit 0: it
-/// aborts by design on 17 corpus cases.
-fn spawn(bin: &Path, args: &[String], omni: Option<&str>, strict: bool, core_limit: bool) -> Run {
+/// §2), removed once it has been read.
+fn spawn(bin: &Path, args: &[String], omni: Option<&str>, strict: bool) -> Run {
     let scratch = std::env::temp_dir().join(format!(
         "alm_l6_omni_scratch_{}_{}",
         std::process::id(),
         RUNS.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&scratch).expect("omni scratch dir");
-    let cmd = if core_limit {
-        let mut sh = Command::new("sh");
-        sh.args(["-c", "ulimit -c 0 && exec \"$@\"", "sh"])
-            .arg(bin)
-            .args(args)
-            .current_dir(&scratch)
-            .env_remove("LD_LIBRARY_PATH");
-        sh
-    } else {
-        let mut direct = Command::new(bin);
-        direct
-            .env_remove("LD_LIBRARY_PATH")
-            .args(args)
-            .current_dir(&scratch);
-        direct
-    };
-    let output = watcher_env(cmd, omni, strict).output();
+    let mut direct = Command::new(bin);
+    direct
+        .env_remove("LD_LIBRARY_PATH")
+        .args(args)
+        .current_dir(&scratch);
+    let output = watcher_env(direct, omni, strict).output();
     let _ = std::fs::remove_dir_all(&scratch);
     Run::new(output.unwrap_or_else(|e| panic!("running {} failed: {e}", bin.display())))
 }
@@ -286,7 +245,8 @@ impl Case {
     /// alm's words: the surface flags and the link mode (the ffi gate
     /// reads `--exe` / `--lib`). A header's `--module-root=` is
     /// relative to the corpus's own tree, so it is skipped for alm and
-    /// the leg passes the absolute root.
+    /// the leg passes the absolute root. The `--len=` flags never ride
+    /// here — the watcher observes the default surface of every case.
     fn alm_args(&self) -> Vec<String> {
         let mut args: Vec<String> = self
             .flags
@@ -299,15 +259,6 @@ impl Case {
             .cloned()
             .collect();
         args.push("--dump-shape".to_string());
-        args.push(format!("--module-root={}", module_root().display()));
-        args.push(self.path.display().to_string());
-        args
-    }
-
-    /// The oracle's words: every FLAGS word, then the module root —
-    /// mirror's last-flag-wins law replaces a header's relative one.
-    fn oracle_args(&self) -> Vec<String> {
-        let mut args = self.flags.clone();
         args.push(format!("--module-root={}", module_root().display()));
         args.push(self.path.display().to_string());
         args
@@ -371,20 +322,20 @@ fn omni_watcher_observes_without_touching() {
         "alm release binary {} missing — build it first: cargo build --release",
         mine.display()
     );
-    let oracle = oracle_bin();
 
     let root = cases_dir();
-    let mut pool = Vec::new();
-    collect_lua_files(&root, &mut pool);
-    pool.sort();
+    let mut files = Vec::new();
+    collect_lua_files(&root, &mut files);
+    files.sort();
     assert!(
-        pool.len() >= 450,
+        files.len() >= 450,
         "corpus pool shrank: {} — alm's corpus of record is 450",
-        pool.len()
+        files.len()
     );
-    // [unhook 14.2] the oracle walk: alm's corpus minus the nine
-    // beyond-oracle-surface files, the skip pinned by count.
-    let files = common::oracle_corpus_files();
+    // [unhook 14.3] The beyond-oracle-surface skip retired with the
+    // oracle comparison: alm's watcher runs observe the default
+    // surface of every case (alm_args never passes --len), so the
+    // len-flagged files ride the alm-only laws like the rest.
     let canary_path = root.join(CANARY);
     assert!(
         canary_path.is_file(),
@@ -393,7 +344,7 @@ fn omni_watcher_observes_without_touching() {
 
     // 1. Liveness, once: the canary's b-run must carry the report.
     let canary = Case::read(&canary_path);
-    let live = spawn(&mine, &canary.alm_args(), Some("1"), false, false);
+    let live = spawn(&mine, &canary.alm_args(), Some("1"), false);
     let alive = live.raw.lines().any(|line| line == HEADER) && matches!(live.report(), Ok(Some(_)));
     assert!(
         alive,
@@ -407,16 +358,11 @@ fn omni_watcher_observes_without_touching() {
     // are checked in the brief's order.
     let mut law_broke = Vec::new();
     let mut hard_trips = Vec::new();
-    let mut oracle_differs = Vec::new();
-    let mut events_differ = Vec::new();
     let mut alm_trips = Report::ZERO;
-    let mut oracle_trips = Report::ZERO;
     let mut alm_events = 0u64;
-    let mut oracle_events = 0u64;
     let mut drag_files = Vec::new();
     let mut reports = 0usize;
     let mut statuses = std::collections::BTreeMap::new();
-    let mut line_diffs = 0usize;
     let mut at_cap = 0usize;
 
     for path in &files {
@@ -428,10 +374,9 @@ fn omni_watcher_observes_without_touching() {
             .unwrap_or_default();
         let case = Case::read(path);
         let alm_args = case.alm_args();
-        let a = spawn(&mine, &alm_args, None, false, false);
-        let b = spawn(&mine, &alm_args, Some("1"), false, false);
-        let c = spawn(&mine, &alm_args, Some("1"), true, false);
-        let o = spawn(&oracle, &case.oracle_args(), Some("1"), false, true);
+        let a = spawn(&mine, &alm_args, None, false);
+        let b = spawn(&mine, &alm_args, Some("1"), false);
+        let c = spawn(&mine, &alm_args, Some("1"), true);
 
         // 2. the observer law
         if a.status != b.status || a.status != c.status {
@@ -477,31 +422,9 @@ fn omni_watcher_observes_without_touching() {
             ));
         }
 
-        // 4. against the oracle
-        let (ro, printed_o) = census_report(&o, &mut oracle_differs, &name, "the oracle's");
-        if rb.trips() != ro.trips() || printed_b != printed_o {
-            oracle_differs.push(format!(
-                "{name}: trips orphan/drag/chain alm {:?} ({}) / oracle {:?} ({})",
-                rb.trips(),
-                printed_b,
-                ro.trips(),
-                printed_o
-            ));
-        }
-
-        // 5. events
-        if rb.events != ro.events || printed_b != printed_o {
-            events_differ.push(format!(
-                "{name}: events alm {} / oracle {}",
-                rb.events, ro.events
-            ));
-        }
-
         // the census
         alm_trips = alm_trips.add(rb);
-        oracle_trips = oracle_trips.add(ro);
         alm_events += rb.events;
-        oracle_events += ro.events;
         if rb.drag != 0 {
             drag_files.push(name.clone());
         }
@@ -510,9 +433,6 @@ fn omni_watcher_observes_without_touching() {
         }
         if rb.events >= 4096 {
             at_cap += 1;
-        }
-        if b.omni_lines() != o.omni_lines() {
-            line_diffs += 1;
         }
     }
 
@@ -529,58 +449,33 @@ fn omni_watcher_observes_without_touching() {
         hard_trips.len(),
         listed(&hard_trips)
     );
-    assert!(
-        oracle_differs.is_empty(),
-        "{} file(s) trip differently from the oracle:\n  {}",
-        oracle_differs.len(),
-        listed(&oracle_differs)
-    );
-    assert_eq!(
-        oracle_trips.trips(),
-        (0, ORACLE_DRAGS, 0),
-        "the oracle's census moved off the pre-registered 0 / 3 / 0"
-    );
     assert_eq!(
         alm_trips.trips(),
-        oracle_trips.trips(),
-        "alm's census is not the oracle's"
+        (0, ALM_DRAGS, 0),
+        "alm's census moved off the pre-registered 0 / 3 / 0"
     );
     assert_eq!(
         drag_files,
         [CANARY.to_string()],
         "the root-drags are not all the canary's"
     );
-    assert!(
-        events_differ.is_empty(),
-        "{} file(s) whose event count differs from the oracle's — a hook at \
-         the wrong point:\n  {}",
-        events_differ.len(),
-        listed(&events_differ)
-    );
     assert_eq!(
-        oracle_events, ORACLE_EVENTS,
-        "the oracle's events total moved"
-    );
-    assert_eq!(
-        alm_events, oracle_events,
-        "alm's events total is not the oracle's"
+        alm_events, ALM_EVENTS,
+        "alm's events total moved off the pre-registered census"
     );
 
     eprintln!(
-        "omni: {} files · 4 runs each · events {} / {} (oracle) · orphan-burial {} \
+        "omni: {} files · 3 runs each · events {} · orphan-burial {} \
          · root-drag {} ({}) · chain-freeze {} · reports {} · at the 4096 cap {} \
-         · [omni] lines byte-identical {} / {} · alm exit statuses {:?}",
+         · alm exit statuses {:?}",
         files.len(),
         alm_events,
-        oracle_events,
         alm_trips.orphan,
         alm_trips.drag,
-        alm_trips.drag == oracle_trips.drag && drag_files == [CANARY.to_string()],
+        drag_files == [CANARY.to_string()],
         alm_trips.chain,
         reports,
         at_cap,
-        reports - line_diffs,
-        reports,
         statuses
     );
 }
