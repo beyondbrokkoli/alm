@@ -9,20 +9,26 @@ use super::*;
 mod strkey_tests {
     use super::*;
 
+    /// The highest integer key inside the reserved `STR_KEY_TAG` slice
+    /// (`[i64::MIN, -(1 << 62) - 1]`): integer ABI faces refuse it so
+    /// integer writes can never alias `string_keys`.
+    const REFUSED_STR_RANGE_KEY: i64 = -(1i64 << 62) - 1;
+
     #[test]
     fn refused_row_store_reclaims_the_child() {
         // The ownership contract: a store the destination refuses (a
-        // negative physical key no-ops) must free the incoming row --
-        // static ownership already moved it into the store's hands, so
-        // nobody else holds it. The row symbol itself is the proof;
-        // the free poisons the child's header, which is race-free
+        // `STR_KEY_TAG`-range integer key no-ops) must free the incoming
+        // row -- static ownership already moved it into the store's
+        // hands, so nobody else holds it. The row symbol itself is the
+        // proof; the free poisons the child's header, which is race-free
         // proof against parallel tests (ALLOC_COUNT itself is
         // process-wide).
+        assert!(is_str_key(REFUSED_STR_RANGE_KEY));
         let parent = unsafe { alm_tbl_new(8, 0x80) };
         let child = unsafe { alm_tbl_new(8, 0) };
 
         let slot: *const u8 = std::ptr::addr_of!(child).cast();
-        unsafe { alm_tbl_set_row(parent, -1, slot) };
+        unsafe { alm_tbl_set_row(parent, REFUSED_STR_RANGE_KEY, slot) };
 
         // The poison read is a real-allocator law: the header's memory
         // is freed, and the detector reads it only because the system
@@ -49,11 +55,12 @@ mod strkey_tests {
         // The row symbol carries the ownership proof, not the
         // destination's contains_tables bit: a row-housing parent the
         // header never flagged still reclaims its refused child.
+        assert!(is_str_key(REFUSED_STR_RANGE_KEY));
         let parent = unsafe { alm_tbl_new(8, 0) };
         let child = unsafe { alm_tbl_new(8, 0) };
 
         let slot: *const u8 = std::ptr::addr_of!(child).cast();
-        unsafe { alm_tbl_set_row(parent, -1, slot) };
+        unsafe { alm_tbl_set_row(parent, REFUSED_STR_RANGE_KEY, slot) };
 
         // The poison read: real-allocator law (see the twin above).
         #[cfg(not(miri))]
@@ -72,11 +79,12 @@ mod strkey_tests {
         // so the handle symbol drops a refused store even into a
         // bit-set parent -- the old bit-consulted reclaim could have
         // freed a borrowed env as a table.
+        assert!(is_str_key(REFUSED_STR_RANGE_KEY));
         let parent = unsafe { alm_tbl_new(8, 0x80) };
         let child = unsafe { alm_tbl_new(8, 0) };
 
         let slot: *const u8 = std::ptr::addr_of!(child).cast();
-        unsafe { alm_tbl_set(parent, -1, slot) };
+        unsafe { alm_tbl_set(parent, REFUSED_STR_RANGE_KEY, slot) };
 
         assert_ne!(
             unsafe { std::ptr::addr_of!((*child).esize).read() },
@@ -383,13 +391,24 @@ mod strkey_tests {
             alm_any_pack(3, 0x1234),
             "a store through the null handle lands in t[\"\"], the empty string's own slot"
         );
-        // The int face keeps its own law: a negative index is refused
-        // (alm_str_key's null answer is a tagged key, never -1 now).
-        unsafe { alm_tbl_set_any(t, -1, alm_any_pack(3, 0x1234)) };
+        // A negative non-`STR_KEY_TAG` integer key (-1) lives in the
+        // overflow map disjoint from both `EMPTY_STR_KEY` and slot 0,
+        // without touching `#t`.
+        unsafe { alm_tbl_set_any(t, -1, alm_any_pack(3, 0x5678)) };
         assert_eq!(
             unsafe { alm_tbl_len(t) },
             0,
-            "a store through a negative index must no-op"
+            "a store through a negative index must not grow #t"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_get_any(t, -1) },
+            alm_any_pack(3, 0x5678),
+            "a non-STR_KEY_TAG negative integer key round-trips in the overflow map"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_get_any_skey(t, empty) },
+            alm_any_pack(3, 0x1234),
+            "negative integer key -1 must not alias the empty string key"
         );
         assert_eq!(
             unsafe { alm_tbl_get_any(t, 0) },
@@ -397,6 +416,217 @@ mod strkey_tests {
             "array slot 0 must stay untouched (answering 0 would alias it)"
         );
         unsafe { alm_tbl_free(t) };
+    }
+
+    #[test]
+    fn negative_keys_store_and_read_in_dense_and_sparse_modes() {
+        let min_non_str_neg: i64 = -(1i64 << 62);
+        assert!(!is_str_key(min_non_str_neg));
+        assert!(is_str_key(REFUSED_STR_RANGE_KEY));
+
+        for flags in [0u8, TABLE_FLAG_SPARSE] {
+            let expected_mode = if flags == TABLE_FLAG_SPARSE {
+                TableMode::Sparse
+            } else {
+                TableMode::Dense
+            };
+
+            // u64 cells (esize 8)
+            let t = unsafe { alm_tbl_new(8, flags) };
+            for (k, v) in [(-1i64, 5u64), (-5, 99), (min_non_str_neg, 777)] {
+                let cell = v;
+                unsafe { alm_tbl_set(t, k, ptr::addr_of!(cell).cast()) };
+            }
+            // Boundary check: STR_KEY_TAG-range integer is refused and reads 0.
+            let refused_val: u64 = 1234;
+            unsafe { alm_tbl_set(t, REFUSED_STR_RANGE_KEY, ptr::addr_of!(refused_val).cast()) };
+
+            assert_eq!(unsafe { (*t).mode }, expected_mode);
+            assert_eq!(
+                unsafe { (*t).len },
+                0,
+                "negative keys never grow dense span"
+            );
+            assert_eq!(unsafe { alm_tbl_len(t) }, 0, "negative keys never grow #t");
+
+            for (k, want) in [
+                (-1i64, 5u64),
+                (-5, 99),
+                (min_non_str_neg, 777),
+                (REFUSED_STR_RANGE_KEY, 0),
+            ] {
+                let mut got: u64 = 0xDEAD;
+                unsafe { alm_tbl_get(t, k, ptr::addr_of_mut!(got).cast(), 8) };
+                assert_eq!(
+                    got, want,
+                    "u64 readback mismatch at key {k} (flags={flags})"
+                );
+            }
+            unsafe { alm_tbl_free(t) };
+
+            // u8 cells (esize 1)
+            let tb = unsafe { alm_tbl_new(1, flags) };
+            let b: u8 = 1;
+            unsafe { alm_tbl_set(tb, -1, ptr::addr_of!(b)) };
+            let mut got_b: u8 = 0;
+            unsafe { alm_tbl_get(tb, -1, ptr::addr_of_mut!(got_b), 1) };
+            assert_eq!(got_b, 1);
+            assert_eq!(unsafe { (*tb).len }, 0);
+            unsafe { alm_tbl_free(tb) };
+
+            // u128 cells (esize 16 / Any)
+            let ta = unsafe { alm_tbl_new(16, flags) };
+            let payload = alm_any_pack(ALM_ARG_INT, 42);
+            unsafe { alm_tbl_set_any(ta, -1, payload) };
+            assert_eq!(unsafe { alm_tbl_get_any(ta, -1) }, payload);
+            assert_eq!(unsafe { (*ta).len }, 0);
+            unsafe { alm_tbl_free(ta) };
+        }
+    }
+
+    #[test]
+    fn negative_key_owned_row_stores_overwrites_and_frees_cleanly() {
+        for base_flags in [0u8, TABLE_FLAG_SPARSE] {
+            let parent = unsafe { alm_tbl_new(8, TABLE_FLAG_CONTAINS_TABLES | base_flags) };
+            let first = unsafe { alm_tbl_new(8, 0) };
+            let second = unsafe { alm_tbl_new(8, 0) };
+
+            let first_val: u64 = 11;
+            let second_val: u64 = 22;
+            unsafe { alm_tbl_set(first, 0, ptr::addr_of!(first_val).cast()) };
+            unsafe { alm_tbl_set(second, 0, ptr::addr_of!(second_val).cast()) };
+
+            unsafe { alm_tbl_set_row(parent, -1, ptr::addr_of!(first).cast()) };
+            assert_eq!(unsafe { alm_tbl_len(parent) }, 0);
+            assert_eq!(unsafe { (*parent).len }, 0);
+
+            let mut got_ptr: usize = 0;
+            unsafe { alm_tbl_get(parent, -1, ptr::addr_of_mut!(got_ptr).cast(), 8) };
+            assert_eq!(got_ptr, first as usize);
+
+            // Overwriting -1 with a second OwnedRow reclaims `first` immediately.
+            unsafe { alm_tbl_set_row(parent, -1, ptr::addr_of!(second).cast()) };
+            #[cfg(not(miri))]
+            assert_eq!(
+                unsafe { std::ptr::addr_of!((*first).esize).read() },
+                FREE_POISON_ESIZE,
+                "overwritten OwnedRow at -1 must be reclaimed immediately"
+            );
+            assert_ne!(
+                unsafe { std::ptr::addr_of!((*second).esize).read() },
+                FREE_POISON_ESIZE
+            );
+
+            let mut got_ptr2: usize = 0;
+            unsafe { alm_tbl_get(parent, -1, ptr::addr_of_mut!(got_ptr2).cast(), 8) };
+            assert_eq!(got_ptr2, second as usize);
+
+            // Freeing parent walks sparse_map and reclaims `second` cleanly.
+            unsafe { alm_tbl_free(parent) };
+            #[cfg(not(miri))]
+            assert_eq!(
+                unsafe { std::ptr::addr_of!((*second).esize).read() },
+                FREE_POISON_ESIZE,
+                "free_tbl must reclaim OwnedRow housed at -1 in sparse_map"
+            );
+        }
+    }
+
+    #[test]
+    fn negative_keys_keep_border_and_len_isolated_across_policies() {
+        unsafe fn put_u64(t: *mut AlmTable, i: i64, v: u64) {
+            let cell = v;
+            unsafe { alm_tbl_set(t, i, ptr::addr_of!(cell).cast()) };
+        }
+        unsafe fn get_u64(t: *mut AlmTable, i: i64) -> u64 {
+            let mut out: u64 = 0;
+            unsafe { alm_tbl_get(t, i, ptr::addr_of_mut!(out).cast(), 8) };
+            out
+        }
+
+        // Reserve: t[-1] = 5 before and t[-5] = 9 after positive write t[0] = 10 -> #t == 1.
+        for mode_flag in [0u8, TABLE_FLAG_SPARSE] {
+            let t = unsafe { alm_tbl_new(8, mode_flag) };
+            unsafe { put_u64(t, -1, 5) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 0);
+            assert_eq!(unsafe { (*t).len }, 0);
+            unsafe { put_u64(t, 0, 10) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 1);
+            unsafe { put_u64(t, -5, 9) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 1);
+            assert_eq!(unsafe { get_u64(t, -1) }, 5);
+            assert_eq!(unsafe { get_u64(t, 0) }, 10);
+            assert_eq!(unsafe { get_u64(t, -5) }, 9);
+            unsafe { alm_tbl_free(t) };
+        }
+
+        // RunBase1: t[-1] (user 0) before/after t[0] (user 1) -> #t == 1.
+        for mode_flag in [0u8, TABLE_FLAG_SPARSE] {
+            let t = unsafe { alm_tbl_new(8, TABLE_FLAG_LEN_RUN | TABLE_FLAG_BASE1 | mode_flag) };
+            unsafe { put_u64(t, -1, 5) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 0);
+            unsafe { put_u64(t, 0, 10) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 1);
+            unsafe { put_u64(t, -2, 7) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 1);
+            assert_eq!(unsafe { get_u64(t, -1) }, 5);
+            assert_eq!(unsafe { get_u64(t, 0) }, 10);
+            assert_eq!(unsafe { get_u64(t, -2) }, 7);
+            unsafe { alm_tbl_free(t) };
+        }
+
+        // RunBase0: t[-1] before/after t[0], t[1] -> #t == 1 (contiguous 1..1).
+        for mode_flag in [0u8, TABLE_FLAG_SPARSE] {
+            let t = unsafe { alm_tbl_new(8, TABLE_FLAG_LEN_RUN | mode_flag) };
+            unsafe { put_u64(t, -1, 5) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 0);
+            unsafe { put_u64(t, 0, 10) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 0);
+            unsafe { put_u64(t, 1, 20) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 1);
+            unsafe { put_u64(t, -3, 8) };
+            assert_eq!(unsafe { alm_tbl_len(t) }, 1);
+            assert_eq!(unsafe { get_u64(t, -1) }, 5);
+            assert_eq!(unsafe { get_u64(t, -3) }, 8);
+            unsafe { alm_tbl_free(t) };
+        }
+    }
+
+    #[test]
+    fn absent_negative_key_reads_zero_without_indexing_data() {
+        // 1. Fresh Dense table: data == null, sparse_map == null, len == 0.
+        let t = unsafe { alm_tbl_new(8, 0) };
+        let mut got: u64 = 0xCAFE;
+        unsafe { alm_tbl_get(t, -1, ptr::addr_of_mut!(got).cast(), 8) };
+        assert_eq!(got, 0);
+        assert!(unsafe { (*t).data }.is_null());
+        assert!(unsafe { (*t).sparse_map }.is_null());
+
+        // 2. Dense table with populated span (len > 0) and null sparse_map.
+        let pos: u64 = 42;
+        unsafe { alm_tbl_set(t, 0, ptr::addr_of!(pos).cast()) };
+        assert!(unsafe { (*t).len } > 0);
+        got = 0xCAFE;
+        unsafe { alm_tbl_get(t, -1, ptr::addr_of_mut!(got).cast(), 8) };
+        assert_eq!(got, 0);
+        got = 0xCAFE;
+        unsafe { alm_tbl_get(t, -999, ptr::addr_of_mut!(got).cast(), 8) };
+        assert_eq!(got, 0);
+
+        // 3. Dense table with materialized sparse_map (-2 present, -1 absent).
+        let other: u64 = 77;
+        unsafe { alm_tbl_set(t, -2, ptr::addr_of!(other).cast()) };
+        got = 0xCAFE;
+        unsafe { alm_tbl_get(t, -1, ptr::addr_of_mut!(got).cast(), 8) };
+        assert_eq!(got, 0);
+        unsafe { alm_tbl_free(t) };
+
+        // 4. Sparse table: absent negative key reads 0.
+        let ts = unsafe { alm_tbl_new(8, TABLE_FLAG_SPARSE) };
+        got = 0xCAFE;
+        unsafe { alm_tbl_get(ts, -1, ptr::addr_of_mut!(got).cast(), 8) };
+        assert_eq!(got, 0);
+        unsafe { alm_tbl_free(ts) };
     }
 
     #[test]

@@ -1,15 +1,15 @@
 -- FLAGS: --index-base=1
--- EXPECT_PANIC: alm runtime error: attempt to index a nil value (null table row)
--- The P20 law, refused-outer quadrant (battery pin of
--- probes/p20_refused_outer_null_host_fast_store.lua, whose receipts
--- hold the SIGSEGV before-picture): under base-1 the first trip's
--- outer store t[0] lowers to physical key -1, set_core refuses and
--- reclaims the row, and the slot keeps its zero word. The inner fill's
--- host load then reads that zero lane as a null table row — and the
--- store's fast-lane eligibility declines to the checked face (the
--- c0156b0 walk fact), where the null-host guard aborts loud. The IR
--- pin: both stores ride alm_tbl_set_row / alm_tbl_set, no inline gep
--- mint between them. Loud decline, never the wild write.
+-- EXPECT: 3
+-- EXPECT: 3
+-- EXPECT: 11
+-- EXPECT: 0
+-- EXPECT: 4
+-- Post-Option A: t[0] = { 0 } (physical -1) houses in sparse_map, so
+-- the inner fill t[0][j] writes into a live row and exits cleanly
+-- with zero leaks (matching LuaJIT). The IR lock still pins that
+-- both stores ride checked alm_tbl_set_row / alm_tbl_set with no
+-- inline GEP; the P20 genuine-null-row runtime abort is pinned in
+-- tests/neg_key_pins.rs and nested_oob_row_store_runtime_error.lua.
 local t = {}
 for i = 0, 3 do
   t[i] = { i }

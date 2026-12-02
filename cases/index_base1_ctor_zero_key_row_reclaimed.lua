@@ -1,13 +1,13 @@
 -- FLAGS: --index-base=1
--- EXPECT: 1
+-- EXPECT: 2
 -- EXPECT: 0
--- The base-1 constructor spelling of the refused store: the literal
--- [0] shifts to physical -1 at the parse mint, the ctor's checked
--- table_set no-ops, and the refuse path reclaims the row {1} the
--- static pass had already housed -- the table alone survives, the
--- border stays 0, and sys_alloc_count() exits clean. Completes
--- ctor_zero_key_noop's scalar law with the owned row under the same
--- key.
+-- Base-1 constructor spelling of housing an owned row at user key 0
+-- (physical -1): [0] shifts to -1 at parse mint, the checked store
+-- parks {1} in u's overflow/sparse map without touching #u (0), so
+-- both u and {1} are alive at sys_alloc_count() (2) and free_tbl
+-- reclaims {1} cleanly at exit with zero leaks. Refuse-reclaim for
+-- STR_KEY_TAG-range keys is pinned in rt/tests.rs and neg_key_pins.rs.
+-- Completes ctor_zero_key_noop's scalar law with an owned row.
 local u = { [0] = {1} }
 print(sys_alloc_count())
 print(#u)

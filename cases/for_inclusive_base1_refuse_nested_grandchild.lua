@@ -2,10 +2,10 @@
 -- EXPECT: 2
 -- EXPECT: 11
 -- EXPECT: 12
--- EXPECT: 5
+-- EXPECT: 9
 -- Multi-trip negative physical keys (-2, -1) storing 2-level nested
--- table constructors: set_core's refuse-reclaim must recursively free
--- both the refused outer row and its housed grandchild on trips -1 and 0.
+-- table constructors: trips -1 and 0 house in sparse_map (count = 9)
+-- and free_tbl recursively reclaims all housed rows and grandchildren.
 local t = {}
 for i = -1, 2 do
   t[i] = { { i + 10 } }

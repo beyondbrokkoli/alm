@@ -42,7 +42,7 @@
 -- EXPECT: -- S6 absence is a well-defined zero --
 -- EXPECT: 0	0	0
 -- EXPECT: 0	5
--- EXPECT: 0
+-- EXPECT: 99
 -- EXPECT: 0
 -- EXPECT: false
 -- EXPECT: 0

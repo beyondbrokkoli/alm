@@ -430,13 +430,15 @@ enum CellOwnership {
 unsafe fn set_core<C: CellRepr>(t: *mut AlmTable, index: i64, cell: C, ownership: CellOwnership) {
     let tbl = unsafe { &mut *t };
 
-    if index < 0 {
+    if is_str_key(index) {
         // A refused store of an owned row must reclaim it: the static
         // pass already moved the child into this store's hands, so
         // dropping the write on the floor would leave the child with
         // zero owners. `OwnedRow` arrives minted from the IR's
         // Row/Handle split, so the refuse path and the free path agree
-        // on what the cell holds by construction.
+        // on what the cell holds by construction. Integer keys in the
+        // reserved `STR_KEY_TAG` slice (`[i64::MIN, -(1 << 62) - 1]`)
+        // are refused so they can never alias `string_keys`.
         if ownership == CellOwnership::OwnedRow && C::ESIZE == 8 {
             // The lane word is an integer the IR and the span traffic
             // as a value; the reconstitution seam recovers the
@@ -448,13 +450,20 @@ unsafe fn set_core<C: CellRepr>(t: *mut AlmTable, index: i64, cell: C, ownership
     }
 
     // The two map-backed lanes, one law: a born-sparse table's record
-    // map and a far key's overflow park (allocated lazily, the park
-    // seam probes/p22_overflow_park_dense_grow_leak.lua) both stretch
-    // the border to the index and ride the word in the map, an owned
-    // displaced word reclaiming before the insert wins. The near-key
-    // dense envelope falls through to the span below.
-    if tbl.mode == TableMode::Sparse || index > tbl.len.saturating_add(SPARSE_THRESHOLD) {
-        stamp_border(tbl, index);
+    // map and a dense table's overflow park (allocated lazily — far
+    // keys beyond `SPARSE_THRESHOLD` or negative non-`STR_KEY_TAG`
+    // physical keys such as base-1 user key 0 -> -1) ride the word in
+    // the map, an owned displaced word reclaiming before the insert
+    // wins. Only non-negative physical keys stretch the border;
+    // negative physical keys live strictly in the hash/overflow map
+    // without touching `#t` or dense growth.
+    if tbl.mode == TableMode::Sparse
+        || index < 0
+        || index > tbl.len.saturating_add(SPARSE_THRESHOLD)
+    {
+        if index >= 0 {
+            stamp_border(tbl, index);
+        }
         let map = if tbl.mode == TableMode::Sparse {
             tbl.sparse_entries_mut()
         } else {
@@ -563,7 +572,7 @@ unsafe fn set_skey_core<C: CellRepr>(t: *mut AlmTable, key: i64, cell: C) {
 unsafe fn get_core<C: CellRepr>(t: *mut AlmTable, index: i64) -> C {
     let tbl = unsafe { &mut *t };
 
-    if index < 0 {
+    if is_str_key(index) {
         return C::from_lane(0);
     }
 
@@ -577,7 +586,7 @@ unsafe fn get_core<C: CellRepr>(t: *mut AlmTable, index: i64) -> C {
     if let Some(&lane) = tbl.dense_overflow().and_then(|m| m.get(&index)) {
         return C::from_lane(lane);
     }
-    if index >= tbl.len {
+    if index < 0 || index >= tbl.len {
         return C::from_lane(0);
     }
     let ptr = unsafe { tbl.data.add(index as usize * C::ESIZE) };

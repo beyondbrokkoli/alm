@@ -1,11 +1,11 @@
 -- FLAGS: --index-base=1 --for-limit=inclusive
 -- EXPECT: 1
 -- EXPECT: 10
--- EXPECT: 3
--- Combines P17 (break-path unstored-row free) + P18 (base-1 negative-start
--- refuse reclaim) + inclusive limit: trip 0 is reclaimed by set_core,
--- trip 1 is housed in t[1], and trip 2 (the inclusive boundary trip)
--- breaks before the store and reclaims its 2-level child at the break arm.
+-- EXPECT: 5
+-- Combines P17 (break-path unstored-row free) + base-1 zero-start
+-- hash storage + inclusive limit: trip 0 is housed in sparse_map,
+-- trip 1 is housed in t[1] (count = 5), and trip 2 (the inclusive
+-- boundary trip) breaks before the store and reclaims its 2-level child.
 local t = {}
 local bp = 2
 for i = 0, 2 do

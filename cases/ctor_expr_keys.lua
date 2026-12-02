@@ -1,7 +1,7 @@
 -- EXPECT: 7
 -- EXPECT: 40	0
 -- EXPECT: 9	6
--- EXPECT: 0	0
+-- EXPECT: 9	0
 -- EXPECT: 3
 do
   local k = 1

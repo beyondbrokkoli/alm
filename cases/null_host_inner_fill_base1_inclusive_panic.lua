@@ -1,12 +1,12 @@
 -- FLAGS: --index-base=1 --for-limit=inclusive
--- EXPECT_PANIC: alm runtime error: attempt to index a nil value (null table row)
--- The P20 refused-outer quadrant under the inclusive latch: the
--- studied quadrant of the original probe (gdb put the fault on the
--- inner store's header load, one instruction before the gep+store).
--- Same law as the exclusive twin, one cell later in the border
--- arithmetic — the decline is base-driven, not limit-driven: the
--- refusal of t[0] -> physical -1 is identical under both latches, and
--- so is the loud abort on the first inner host load.
+-- EXPECT: 4
+-- EXPECT: 4
+-- EXPECT: 11
+-- EXPECT: 32
+-- EXPECT: 5
+-- Post-Option A: t[0] = { 0 } (physical -1) houses in sparse_map, so
+-- all four trips succeed with zero leaks; the IR lock keeps checked
+-- faces and tests/neg_key_pins.rs pins P20's genuine-null-row abort.
 local t = {}
 for i = 0, 3 do
   t[i] = { i }
