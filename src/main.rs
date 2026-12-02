@@ -1,45 +1,13 @@
+use alm::cli::{self, DumpKind, Invocation, Mode, Parsed};
 use alm::diag::Diagnostic;
 use alm::dump::{render_ast, render_shape};
+use alm::ir::IrProgram;
 use alm::lexer::{self, LexOutput};
-use alm::pipeline::{analyze_stage, front, lower_stage};
+use alm::pipeline::{Stage, analyze_stage, backend_stage, front, lower_stage};
 use alm::source::SourceFile;
-use alm::surface::{Flag, Surface};
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
-
-const HELP: &str = "\
-Usage: alm [--index-base=0|1] [--for-limit=exclusive|inclusive] [--module-root=DIR] [--exe|--lib] <mode> <file.lua>
-
-Modes:
-  (none)          run the front end, the require splice, the shape
-                  walk + checker, and the ffi gate. Failures render
-                  the diagnostics on stderr, exit 1; a clean compile
-                  exits 0 silently (the compile-success print arrives
-                  with the backend layers).
-  --dump-tokens   lex only; one token per line as `<kind> <start>..<end>`
-                  (byte spans).
-  --dump-ast      parse and print the post-desugar AST, one node per
-                  line: statement `@line` attribution, constructor
-                  slots with positional/explicit provenance, and the
-                  desugar latches (`for$limit`, tuple temps).
-  --dump-shape    walk and print the shape facts: one site per line with
-                  its element type and layout verdict, plus the
-                  ownership, ghost, fn-face, and checker fact families.
-  --dump-ir       lower and print the IR program: one instruction per
-                  line as `<family> <operands>`, registers raw as `%vN`
-                  and blocks as `bN`. The dump prints what an
-                  instruction does — never the Rust variant that
-                  carried it — and no source line or node id rides a
-                  dump line.
-
-Flags must come before the source file; they resolve once into the
-surface and are read at named seams only. --module-root anchors the
-module tree for dotted requires (require(\"a.b\") resolves to
-DIR/a/b.lua) — pipeline configuration, not a surface law. --exe links
-a standalone executable and --lib a shared library (the default; the
-linking itself arrives with the backend layers — the ffi gate reads
-the mode now: ffi.load is --exe-only).";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -53,78 +21,29 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let mut surface = Surface::default();
-    let mut dump: Option<&str> = None;
-    let mut module_root: Option<PathBuf> = None;
-    // [ffi] The link mode, parsed like --module-root (pipeline
-    // configuration): the ffi gate reads it now; the linking itself is
-    // L9's. mirror's law — last flag wins, no refusal for repeats.
-    let mut standalone = false;
-    let mut source: Option<&String> = None;
-    for arg in args {
-        if source.is_some() {
-            // Boundary words after the source file arrive with the
-            // boundary host (L10); accepted and unused until then.
-            continue;
-        }
-        if arg == "--help" || arg == "-h" {
-            println!("{HELP}");
+    let inv = match cli::parse(args)? {
+        Parsed::Help => {
+            println!("{}", cli::HELP);
             return Ok(());
         }
-        if arg == "--dump-tokens"
-            || arg == "--dump-ast"
-            || arg == "--dump-shape"
-            || arg == "--dump-ir"
-        {
-            if dump.is_some() {
-                return Err(
-                    "alm compiler error: pick one of --dump-tokens, --dump-ast, --dump-shape \
-                     or --dump-ir"
-                        .into(),
-                );
-            }
-            dump = Some(arg);
-            continue;
-        }
-        if arg == "--exe" {
-            standalone = true;
-            continue;
-        }
-        if arg == "--lib" {
-            standalone = false;
-            continue;
-        }
-        if let Some(raw) = arg.strip_prefix("--module-root=") {
-            // Pipeline configuration, parsed beside the [surface]
-            // flags with mirror's exact refusal wording — it anchors a
-            // filesystem tree, so it never rides `Surface`.
-            if raw.is_empty() {
-                return Err(
-                    "alm compiler error: --module-root requires a directory path \
-                     (require(\"a.b\") resolves to DIR/a/b.lua — the flag anchors the tree)"
-                        .into(),
-                );
-            }
-            module_root = Some(raw.into());
-            continue;
-        }
-        if arg.starts_with('-') {
-            Flag::parse(arg)?.apply(&mut surface);
-            continue;
-        }
-        source = Some(arg);
-    }
-
-    let Some(path) = source else {
-        return Err(
-            "alm compiler error: Usage: alm [flags] (--dump-tokens | --dump-ast | --dump-shape | --dump-ir) <file.lua> (see --help)"
-                .into(),
-        );
+        Parsed::Run(inv) => inv,
     };
-    let src = read_source(path)?;
+    let src = read_source(&inv.source)?;
+    // mirror `main.rs:411`: the canonical path at the CLI boundary, the
+    // raw argument as its fallback. The `!DIFile` directory is the one
+    // place a relative path would change emitted bytes.
+    let source_file =
+        std::fs::canonicalize(&inv.source).unwrap_or_else(|_| PathBuf::from(&inv.source));
+    let stdout = std::io::stdout();
 
-    match dump {
-        Some("--dump-tokens") => {
+    match inv.mode {
+        // A clean check is silent: nothing is written, and the
+        // compile-success print belongs to a build.
+        Mode::Check => match compile(&src, &inv, &source_file) {
+            Ok(_) => Ok(()),
+            Err(diags) => fail_build(&diags),
+        },
+        Mode::Dump(DumpKind::Tokens) => {
             let out = lexer::lex(&src);
             if let Some(err) = out.error {
                 // Front-end rendering parity: exactly what mirror prints
@@ -133,59 +52,88 @@ fn run(args: &[String]) -> Result<(), String> {
                     .with_site(Some(err.line))
                     .render());
             }
-            let stdout = std::io::stdout();
             dump_tokens(&out, &mut stdout.lock())
                 .map_err(|e| format!("alm compiler error: failed to write token dump: {e}"))
         }
-        Some("--dump-ast") => {
+        Mode::Dump(DumpKind::Ast) => {
             // --dump-ast: parse failures render exactly like the
             // compiler's (all diagnostics, mirror's fail_build shape).
-            let out = front(&src, &surface);
+            let out = front(&src, &inv.surface);
             if !out.is_ok() {
                 fail_build(&out.diagnostics);
             }
             let text = render_ast(&out.ast);
-            let stdout = std::io::stdout();
             write_all(&text, &mut stdout.lock())
                 .map_err(|e| format!("alm compiler error: failed to write AST dump: {e}"))
         }
-        Some("--dump-shape") => {
+        Mode::Dump(DumpKind::Shape) => {
             // --dump-shape: refusals at any of the stages render
             // exactly like the compiler's.
-            let out = match analyze_stage(&src, &surface, module_root.as_deref(), true, standalone)
-            {
+            let out = match analyze_stage(
+                &src,
+                &inv.surface,
+                inv.module_root.as_deref(),
+                true,
+                inv.standalone,
+            ) {
                 Ok(out) => out,
                 Err((_, diags)) => fail_build(&diags),
             };
             let text = render_shape(&out.facts, &out.ast);
-            let stdout = std::io::stdout();
             write_all(&text, &mut stdout.lock())
                 .map_err(|e| format!("alm compiler error: failed to write shape dump: {e}"))
         }
-        Some("--dump-ir") => {
-            // --dump-ir: the same refusal rendering as --dump-shape at
-            // every stage; a clean compile lowers and prints the dump.
-            // The pipeline's own two calls, not a second copy of them.
-            let out = match analyze_stage(&src, &surface, module_root.as_deref(), true, standalone)
-            {
-                Ok(out) => out,
+        // --dump-ir and --dump-llvm: the same refusal rendering at
+        // every stage; a clean compile lowers (and emits) and prints.
+        // The pipeline's own calls, not a second copy of them.
+        Mode::Dump(DumpKind::Ir) => {
+            let text = match lowered(&src, &inv, &source_file) {
+                Ok(program) => program.render(),
                 Err((_, diags)) => fail_build(&diags),
             };
-            let program = match lower_stage(&out, &surface, Path::new(path), standalone) {
-                Ok(program) => program,
-                Err((_, diags)) => fail_build(&diags),
-            };
-            let text = program.render();
-            let stdout = std::io::stdout();
             write_all(&text, &mut stdout.lock())
                 .map_err(|e| format!("alm compiler error: failed to write IR dump: {e}"))
         }
-        Some(_) => unreachable!("the mode parser admits only the four dump words"),
-        None => match analyze_stage(&src, &surface, module_root.as_deref(), true, standalone) {
-            Ok(_) => Ok(()),
-            Err((_, diags)) => fail_build(&diags),
-        },
+        Mode::Dump(DumpKind::Llvm) => {
+            let text = match compile(&src, &inv, &source_file) {
+                Ok(text) => text,
+                Err(diags) => fail_build(&diags),
+            };
+            write_all(&text, &mut stdout.lock())
+                .map_err(|e| format!("alm compiler error: failed to write LLVM IR: {e}"))
+        }
     }
+}
+
+/// The compile through the lowerer: mirror's `post_front` up to the
+/// program. The walk runs with the recording gate armed (`--dump-*`
+/// always have).
+fn lowered(
+    src: &SourceFile,
+    inv: &Invocation,
+    source_file: &Path,
+) -> Result<IrProgram, (Stage, Vec<Diagnostic>)> {
+    let analyzed = analyze_stage(
+        src,
+        &inv.surface,
+        inv.module_root.as_deref(),
+        true,
+        inv.standalone,
+    )?;
+    lower_stage(&analyzed, &inv.surface, source_file, inv.standalone)
+}
+
+/// The whole compile through the backend: the LLVM IR text a build
+/// would link. A refusal anywhere names its stage and carries its
+/// diagnostics.
+fn compile(
+    src: &SourceFile,
+    inv: &Invocation,
+    source_file: &Path,
+) -> Result<String, Vec<Diagnostic>> {
+    lowered(src, inv, source_file)
+        .and_then(|program| backend_stage(&program))
+        .map_err(|(_, diags)| diags)
 }
 
 /// mirror's `fail_build` (main.rs @ 87aca4c): every diagnostic rendered
@@ -226,6 +174,7 @@ fn dump_tokens(out: &LexOutput<'_>, w: &mut impl std::io::Write) -> std::io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn dump(text: &str) -> String {
         let src = SourceFile::new("t.lua", text);
@@ -233,6 +182,35 @@ mod tests {
         let mut buf = Vec::new();
         dump_tokens(&out, &mut buf).unwrap();
         String::from_utf8(buf).unwrap()
+    }
+
+    /// The alm binary sits beside the test binary's deps directory in
+    /// the standard layout; `cargo test` builds it fresh.
+    fn alm_binary() -> PathBuf {
+        std::env::current_exe()
+            .unwrap()
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|p| p.join("alm"))
+            .expect("the debug layout")
+    }
+
+    /// A scratch directory holding one source file, `t.lua`.
+    fn scratch(name: &str, text: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("t.lua"), text).unwrap();
+        dir
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
     }
 
     #[test]
@@ -304,26 +282,17 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            "alm compiler error: pick one of --dump-tokens, --dump-ast, --dump-shape \
-             or --dump-ir"
+            "alm compiler error: pick one of --dump-tokens, --dump-ast, --dump-shape, \
+             --dump-ir or --dump-llvm"
         );
     }
 
     #[test]
     fn dump_ir_prints_the_program_header_and_blocks() {
-        let src_file = std::env::temp_dir().join("alm_l7_dump_ir_smoke.lua");
-        std::fs::write(&src_file, "local t = {1}\nprint(t[0])\n").unwrap();
-        // The alm binary sits beside the test binary's deps directory
-        // in the standard layout; `cargo test` builds it fresh.
-        let bin = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .and_then(|p| p.parent())
-            .map(|p| p.join("alm"))
-            .expect("the debug layout");
-        let out = std::process::Command::new(bin)
+        let dir = scratch("alm_l7_dump_ir_smoke", "local t = {1}\nprint(t[0])\n");
+        let out = Command::new(alm_binary())
             .arg("--dump-ir")
-            .arg(&src_file)
+            .arg(dir.join("t.lua"))
             .output()
             .expect("the alm binary runs");
         assert!(out.status.success(), "{:?}", out.stderr);
@@ -336,7 +305,67 @@ mod tests {
             text.contains("table-new elem Int esize 8 flags 0x00"),
             "{text}"
         );
-        let _ = std::fs::remove_file(&src_file);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 8.1: `--dump-llvm` prints the module — the design note's section
+    /// order, the anchor, the debug metadata — names the canonical
+    /// directory (mirror `main.rs:411`), and writes nothing.
+    #[test]
+    fn dump_llvm_emits_the_module_and_writes_nothing() {
+        let dir = scratch("alm_l8_dump_llvm_smoke", "local t = {1}\nprint(t[0])\n");
+        // A relative argument, the way a user types it.
+        let out = Command::new(alm_binary())
+            .arg("--dump-llvm")
+            .arg("t.lua")
+            .current_dir(&dir)
+            .output()
+            .expect("the alm binary runs");
+        assert!(out.status.success(), "{:?}", out.stderr);
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            text.starts_with("declare ptr @alm_tbl_new(i64, i8)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("@.alm_rt_anchor = internal constant [5 x i64] [\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\ndefine ptr @alm_exec(ptr %args) !dbg !5 {\nentry:\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n!llvm.module.flags = !{!12, !13, !14}\n"),
+            "{text}"
+        );
+        let canonical = std::fs::canonicalize(&dir).unwrap();
+        assert!(
+            text.contains(&format!(
+                "!3 = !DIFile(filename: \"t.lua\", directory: \"{}\")\n",
+                canonical.display()
+            )),
+            "{text}"
+        );
+        assert_eq!(entries(&dir), ["t.lua"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A bare invocation is a pure check: the whole compile, front
+    /// through emission, silent on success, and nothing written.
+    #[test]
+    fn a_clean_check_is_silent_and_writes_nothing() {
+        let dir = scratch("alm_l8_check_smoke", "local t = {1}\nprint(t[0])\n");
+        let out = Command::new(alm_binary())
+            .arg("t.lua")
+            .current_dir(&dir)
+            .output()
+            .expect("the alm binary runs");
+        assert!(out.status.success(), "{:?}", out.stderr);
+        assert!(out.stdout.is_empty(), "{:?}", out.stdout);
+        assert!(out.stderr.is_empty(), "{:?}", out.stderr);
+        assert_eq!(entries(&dir), ["t.lua"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

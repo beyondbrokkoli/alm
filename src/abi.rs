@@ -5,6 +5,7 @@
 //! these — never re-declare them (`L7_PORT_MAP.md` §2).
 
 use crate::shape::Ty;
+use std::collections::HashMap;
 
 /// The boundary element kinds — mirror `lib.rs`, verbatim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,66 @@ pub const fn str_key_of_bytes(bytes: &[u8]) -> i64 {
     }
     (STR_KEY_TAG as u64 | (h & 0x3FFF_FFFF_FFFF_FFFF)) as i64
 }
+
+/// The `AlmTable` layout — mirror `rt.rs:25–84`, the 56-byte ABI the
+/// backend's Growing arm reads and L9's runtime writes. The
+/// compile-time view: L9's `AlmTable` is this layout's first owner, and
+/// the assert below binds the two (`L8_DESIGN.md` §5).
+pub const ALM_TABLE_SIZE: usize = 56;
+pub const ALM_TABLE_DATA_OFFSET: usize = 0;
+pub const ALM_TABLE_LEN_OFFSET: usize = 8;
+pub const ALM_TABLE_RESERVE_OFFSET: usize = 16;
+pub const ALM_TABLE_ESIZE_OFFSET: usize = 24;
+/// The mode byte: `0` dense, `1` sparse (mirror's `TableMode`).
+pub const ALM_TABLE_MODE_OFFSET: usize = 32;
+pub const ALM_TABLE_CONTAINS_TABLES_OFFSET: usize = 33;
+pub const ALM_TABLE_ELEM_KIND_OFFSET: usize = 34;
+pub const ALM_TABLE_SPARSE_MAP_OFFSET: usize = 40;
+pub const ALM_TABLE_BORDER_OFFSET: usize = 48;
+
+/// Mirror `rt.rs:38–53`, verbatim in shape: the raw byte-discriminant
+/// mirror of `AlmTable`, so a header read never materializes an invalid
+/// `TableMode` discriminant. The boundary host reads a live table's
+/// `len`, `esize` and `contains_tables` through it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RawAlmTable {
+    pub data: *mut u8,
+    pub len: i64,
+    pub reserve: usize,
+    pub esize: usize,
+    pub mode: u8,
+    pub contains_tables: u8,
+    pub elem_kind: u8,
+    pub sparse_map: *mut HashMap<i64, u128>,
+    pub border: i64,
+}
+
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(
+        size_of::<RawAlmTable>() == ALM_TABLE_SIZE,
+        "AlmTable must stay the 56-byte ABI"
+    );
+
+    macro_rules! assert_abi_offsets {
+        ($( $field:ident == $off:expr ),* $(,)?) => {
+            $( assert!(offset_of!(RawAlmTable, $field) == $off); )*
+        };
+    }
+
+    assert_abi_offsets! {
+        data == ALM_TABLE_DATA_OFFSET,
+        len == ALM_TABLE_LEN_OFFSET,
+        reserve == ALM_TABLE_RESERVE_OFFSET,
+        esize == ALM_TABLE_ESIZE_OFFSET,
+        mode == ALM_TABLE_MODE_OFFSET,
+        contains_tables == ALM_TABLE_CONTAINS_TABLES_OFFSET,
+        elem_kind == ALM_TABLE_ELEM_KIND_OFFSET,
+        sparse_map == ALM_TABLE_SPARSE_MAP_OFFSET,
+        border == ALM_TABLE_BORDER_OFFSET,
+    }
+};
 
 #[cfg(test)]
 mod tests {

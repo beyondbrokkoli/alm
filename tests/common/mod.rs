@@ -2273,3 +2273,56 @@ pub fn lowered(
         .join()
         .unwrap_or_else(|_| Err((alm::pipeline::Stage::Panicked, "thread panicked".into())))
 }
+
+/// The 8.1 driver: the lowered program through the backend
+/// (`alm::pipeline::backend_stage`), so a `.ll` leg reads the text the
+/// CLI would write. `path` is the program's `source_file` — pass the
+/// case's real path, the way the CLI resolves it, and the `!DIFile`
+/// line names the case. The emitter is flat (no recursion), so it runs
+/// on the caller's thread once `lowered` returns; a refusal renders its
+/// diagnostics and names its stage.
+pub fn compiled(
+    path: String,
+    text: String,
+    walk_pins: bool,
+) -> Result<String, (alm::pipeline::Stage, String)> {
+    let program = lowered(path, text, walk_pins)?;
+    alm::pipeline::backend_stage(&program).map_err(|(stage, diags)| {
+        (
+            stage,
+            diags
+                .iter()
+                .map(|d| d.render())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    })
+}
+
+/// A lock's text, verbatim (the census's input side).
+pub fn read_lock_text(name: &str) -> String {
+    read_lock(name)
+}
+
+/// A corpus case's source, by lock name.
+pub fn case_text_of(name: &str) -> String {
+    let path = cases_dir().join(format!("{name}.lua"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
+}
+
+/// The lock census's one normalization (L8_DESIGN.md §2): every lock
+/// carries `directory: "<CASES_DIR>"` in its `!DIFile` line; a fresh
+/// emission names the real directory. Applied to both sides — a lock
+/// passes through unchanged — the texts compare byte for byte.
+pub fn normalize_difile(text: &str) -> String {
+    const KEY: &str = "directory: \"";
+    let start = text
+        .find(KEY)
+        .unwrap_or_else(|| panic!("no `!DIFile` line in the emission:\n{text}"));
+    let value = start + KEY.len();
+    let end = value
+        + text[value..]
+            .find('"')
+            .expect("the DIFile directory's closing quote");
+    format!("{}<CASES_DIR>{}", &text[..value], &text[end..])
+}

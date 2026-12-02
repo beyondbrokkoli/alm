@@ -4,8 +4,8 @@
 //! mirror's pipeline.rs @ 87aca4c holds the whole compiler flow in one
 //! `compile`; alm grows stage by stage, so this file is that function's
 //! front half plus the L3 stages (the Modules splice and the walk-only
-//! Analyze) and the L7 lowerer. Everything after — the backend — lands
-//! with its layer; nothing is stubbed. No
+//! Analyze) and the L7 lowerer; the L8 backend is one call past it,
+//! `backend_stage`. Nothing is stubbed. No
 //! `PipelineOpts` struct ever ports (audit P3): the surface rides
 //! `&Surface`, the module root is a plain parameter.
 
@@ -46,6 +46,7 @@ pub enum Stage {
     Ffi,
     Analyze,
     Lower,
+    Backend,
 }
 
 impl Stage {
@@ -57,6 +58,7 @@ impl Stage {
             Stage::Ffi => "ffi gate (ffi.load is --exe-only)",
             Stage::Analyze => "shape analyzer + checker (one walk)",
             Stage::Lower => "lowerer",
+            Stage::Backend => "backend",
         }
     }
 }
@@ -148,7 +150,9 @@ pub fn analyze_stage(
 /// the IR program. Mirror's tail, verbatim in order: `IrLowerer::new`
 /// → `lower_program` → the diagnostics check → `source_file` →
 /// `EntryKind::Exe { args: references_arg(&ast) }` under
-/// `standalone`. The backend call is L8's and is not written.
+/// `standalone`. `source_file` is the canonical path the CLI resolved
+/// (mirror `main.rs:411`) — the `!DIFile` directory is the one place a
+/// relative path would change emitted bytes.
 pub fn lower_stage(
     analyzed: &Analyzed,
     surface: &Surface,
@@ -169,6 +173,14 @@ pub fn lower_stage(
     }
 
     Ok(ir_program)
+}
+
+/// [abi] The backend — mirror `pipeline.rs:164`, the call that crosses
+/// the cut: the IR program becomes LLVM IR text. The emitter's only
+/// refusals are mirror's three (`Diagnostic::ty`, `M:backend.rs:796–806`),
+/// and they stop here, at `Stage::Backend`.
+pub fn backend_stage(program: &ir::IrProgram) -> Result<String, (Stage, Vec<Diagnostic>)> {
+    crate::backend::generate_llvm_ir(program).map_err(|d| (Stage::Backend, d))
 }
 
 fn references_arg(stmts: &[Stmt]) -> bool {

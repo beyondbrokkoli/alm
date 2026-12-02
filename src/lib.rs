@@ -15,12 +15,17 @@
 //! IR vocabulary (`src/ir`), the `[abi]` home, the lowerer that mints
 //! the program from the checked facts, and the observatory —
 //! `--dump-ir` renders what an instruction does, never the variant
-//! that carried it. Nothing here may change
+//! that carried it. Layer 8 of the rebase adds the backend (`src/backend`,
+//! mirror's emitter whole: the IR program becomes LLVM IR text) and the
+//! CLI module that dispatches the modes, `--dump-llvm` among them.
+//! Nothing here may change
 //! behavior relative to the mirror compiler.
 
 pub mod abi;
 pub mod analysis;
 pub mod ast;
+pub mod backend;
+pub mod cli;
 pub mod debug;
 pub mod diag;
 pub mod dump;

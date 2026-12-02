@@ -3,9 +3,9 @@
 //! walk-only analyzer): the pins may only refine internals —
 //! acceptance, refusal stage, diagnostics, and the rendered facts must
 //! be identical with the lever on or off. mirror's leg diffs the
-//! emitted `.ll`; the 7.3 tightening gives that diff its IR text —
-//! the rendered program, identical lever on/off — and the `.ll`
-//! itself stays L8's.
+//! emitted `.ll`; the 7.3 tightening gave that diff its IR text, and
+//! 8.1 returned the ledger row: the rendered program and the `.ll`
+//! are both compared, identical lever on/off.
 
 mod common;
 
@@ -57,11 +57,35 @@ fn walk_pins_are_a_pure_subset_over_the_corpus() {
                 let ir_on = lowered(label.clone(), source.clone(), true);
                 let ir_off = lowered(label.clone(), source.clone(), false);
                 match (ir_on, ir_off) {
-                    (Ok(program_on), Ok(program_off)) => assert_eq!(
-                        program_on.render(),
-                        program_off.render(),
-                        "walk pins moved the rendered IR for {label}"
-                    ),
+                    (Ok(program_on), Ok(program_off)) => {
+                        assert_eq!(
+                            program_on.render(),
+                            program_off.render(),
+                            "walk pins moved the rendered IR for {label}"
+                        );
+                        // The `.ll` lever — the ledger row L7 left for L8,
+                        // mirror's own diff: on the accepted set the
+                        // emitted text is identical lever on/off. Both
+                        // sides carry one source path, so the comparison
+                        // is byte for byte, `!DIFile` included.
+                        let (ll_on, ll_off) = (
+                            alm::pipeline::backend_stage(&program_on),
+                            alm::pipeline::backend_stage(&program_off),
+                        );
+                        match (ll_on, ll_off) {
+                            (Ok(on), Ok(off)) => {
+                                assert_eq!(on, off, "walk pins moved the emitted `.ll` for {label}")
+                            }
+                            (Err((stage, msg)), _) | (_, Err((stage, msg))) => panic!(
+                                "an accepted base refused at {stage:?} under one lever \
+                                 position for {label}: {}",
+                                msg.iter()
+                                    .map(|d| d.render())
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            ),
+                        }
+                    }
                     (Err((Stage::Panicked, m)), _) | (_, Err((Stage::Panicked, m))) => {
                         panic!("the lowerer crashed on accepted base {label}: {m}")
                     }
