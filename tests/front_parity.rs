@@ -1,24 +1,20 @@
-//! L2 harness legs (REBASE_PLAN.md §4): the frozen-oracle parity leg —
-//! every corpus case the FRONT END refuses must fail with diagnostics
-//! byte-identical to mirror_experimental's compiled binary @ 87aca4c —
-//! plus the 449-file front sweep.
+//! L2 harness legs (REBASE_PLAN.md §4): the front-end refusal/acceptance
+//! catalog pin and the 450-file front sweep (parse determinism +
+//! catalog completeness).
+//!
+//! [unhook 14.5] The frozen-oracle binary comparison and its
+//! `ALM_TRACE:` filter retired here; the alm-only front-refusal
+//! release-binary law and the 450-file determinism sweep survive.
 //!
 //! Header scanning happens in Rust on purpose: `grep` treats
 //! `nul_string.lua` (a raw NUL inside) as binary and silently drops it
 //! from `-l` lists; the harness may not lose cases to that.
 //!
-//! Trace pokes: mirror's stderr carries `ALM_TRACE: slot 1 — build
-//! failed` on the negative lane (its build-fail poke); the comparison
-//! filters exactly those lines — the plan's "modulo trace pokes". The
-//! trace layer itself lands at L11; alm has no pokes yet.
-//!
-//! Both sides run RELEASE binaries, like run.lua's lane: the depth
-//! guard cases recurse ~10 frames per nesting level to the 1024 limit,
-//! and a debug build's frames overflow an 8 MiB stack before the guard
-//! can fire — in BOTH compilers (mirror debug aborts on
-//! `parser_depth_rejected.lua` identically). That is a shared
-//! debug-profile artifact, not a divergence; release frames fit and
-//! the guard refuses at exactly the pinned depth.
+//! The negative-case leg runs alm's RELEASE binary, like run.lua's
+//! lane: the depth guard cases recurse ~10 frames per nesting level to
+//! the 1024 limit, and a debug build's frames overflow an 8 MiB stack
+//! before the guard can fire. Release frames fit and the guard refuses
+//! at exactly the pinned depth.
 
 mod common;
 
@@ -26,13 +22,6 @@ use alm::dump::render_ast;
 use common::{cases_dir, collect_lua_files, is_front_refusal, parse_on_big_stack};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn mirror_bin() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_MIRROR_BIN") {
-        return PathBuf::from(custom);
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mirror_experimental/target/release/alm")
-}
 
 fn alm_bin() -> PathBuf {
     if let Ok(custom) = std::env::var("ALM_BIN") {
@@ -85,9 +74,6 @@ fn read_negative_cases(root: &Path) -> Vec<Case> {
 }
 
 fn run(bin: &Path, args: &[String]) -> std::process::Output {
-    // Run from mirror's repo root (run.lua's convention): the trace
-    // mmap sidecar (`.alm_trace.bin`) materializes in the oracle's
-    // tree, not in alm's working copy.
     let cwd = bin
         .parent()
         .and_then(|p| p.parent())
@@ -95,40 +81,19 @@ fn run(bin: &Path, args: &[String]) -> std::process::Output {
     Command::new(bin)
         .args(args)
         .current_dir(cwd)
-        // Same sidecar law as analyze_parity: each binary's module
-        // binds its own sidecar via its baked RUNPATH.
         .env_remove("LD_LIBRARY_PATH")
         .output()
         .unwrap_or_else(|e| panic!("running {} failed: {e}", bin.display()))
 }
 
-/// mirror's stderr minus the trace poke lines (the one sanctioned
-/// difference; REBASE_PLAN.md §3.3.1 "modulo trace pokes").
-fn without_trace_pokes(stderr: &[u8]) -> String {
-    let text = String::from_utf8_lossy(stderr).into_owned();
-    text.lines()
-        .filter(|l| !l.starts_with("ALM_TRACE:"))
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n"
-}
-
 #[test]
-fn front_end_parity_vs_mirror_binary() {
-    let bin = mirror_bin();
-    assert!(
-        bin.is_file(),
-        "mirror binary {} missing — rebuild the frozen oracle first: \
-         (cd ../mirror_experimental && cargo build --release)",
-        bin.display(),
-    );
+fn front_end_refusals_and_accepts_match_catalog() {
     let mine = alm_bin();
     assert!(
         mine.is_file(),
         "alm release binary {} missing — build it first: \
-         cargo build --release (the parity lane is release-vs-release; \
-         see the module comment for why debug cannot carry the depth \
-         guard cases)",
+         cargo build --release (see the module comment for why debug \
+         cannot carry the depth guard cases)",
         mine.display(),
     );
     let cases = read_negative_cases(&cases_dir());
@@ -146,22 +111,8 @@ fn front_end_parity_vs_mirror_binary() {
     let mut checked = 0;
     for case in &cases {
         let name = case.name();
-        let mut mirror_args = case.flags.clone();
-        mirror_args.push(case.path.display().to_string());
-        let mirror = run(&bin, &mirror_args);
-
         if is_front_refusal(&name) {
             checked += 1;
-            assert!(
-                !mirror.status.success(),
-                "{name}: mirror must fail the build (front refusal)"
-            );
-            let mirror_stderr = without_trace_pokes(&mirror.stderr);
-            assert!(
-                !mirror_stderr.contains("panicked at"),
-                "{name}: mirror ICE'd"
-            );
-
             let mut alm_args = case.surface_flags();
             alm_args.push(case.path.display().to_string());
             let alm = run(&mine, &alm_args);
@@ -174,20 +125,18 @@ fn front_end_parity_vs_mirror_binary() {
                 alm.stdout.is_empty(),
                 "{name}: alm printed to stdout on a refusal"
             );
-            let alm_stderr = String::from_utf8_lossy(&alm.stderr).into_owned();
-            assert_eq!(
-                mirror_stderr, alm_stderr,
-                "{name}: front diagnostics diverged from mirror"
+            let alm_stderr = String::from_utf8_lossy(&alm.stderr);
+            assert!(
+                !alm_stderr.trim().is_empty(),
+                "{name}: alm front refusal printed empty stderr"
+            );
+            assert!(
+                !alm_stderr.contains("panicked at"),
+                "{name}: alm ICE'd on front refusal:\n{alm_stderr}"
             );
         } else {
             // A later-tier negative case: the front end must accept it
-            // (alm's stderr silent, exit 0), and mirror's own stderr
-            // carries no Syntax-tier line — the refusal belongs to a
-            // stage alm has not fully ported (Ffi/checker/lower).
-            // (L3 receipt: alm's `(none)` mode grew from front-only to
-            // the walk, so this leg drives `--dump-ast` — the front-only
-            // surface; stdout then carries the AST dump by the mode's
-            // design, which is not the front "speaking".)
+            // (`--dump-ast` exits 0 with empty stderr).
             let mut alm_args = case.surface_flags();
             alm_args.push("--dump-ast".to_string());
             alm_args.push(case.path.display().to_string());
@@ -196,14 +145,6 @@ fn front_end_parity_vs_mirror_binary() {
                 alm.status.success() && alm.stderr.is_empty(),
                 "{name}: not a front refusal, but alm's front end spoke:\n{}",
                 String::from_utf8_lossy(&alm.stderr)
-            );
-            let mirror_stderr = without_trace_pokes(&mirror.stderr);
-            assert!(
-                !mirror_stderr
-                    .lines()
-                    .any(|l| l.contains(": Syntax Error: ")),
-                "{name}: mirror refuses at the syntax tier but the catalog \
-                 missed it — FRONT_REFUSALS is stale"
             );
         }
     }
@@ -215,7 +156,7 @@ fn front_end_parity_vs_mirror_binary() {
 }
 
 #[test]
-fn corpus_front_sweep_parses_clean_where_mirror_accepts() {
+fn corpus_front_sweep_parses_clean_outside_catalog() {
     let root = cases_dir();
     let mut files = Vec::new();
     collect_lua_files(&root, &mut files);
