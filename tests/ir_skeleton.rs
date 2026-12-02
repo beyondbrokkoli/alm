@@ -8,18 +8,18 @@ use std::collections::BTreeMap;
 
 /// `L7_HARNESS.md` §4.4, pre-registered: (symbol, cases, calls).
 const CENSUS: &[(&str, usize, usize)] = &[
-    ("alm_print_nl", 296, 974),
+    ("alm_print_nl", 297, 975),
     ("alm_tbl_get", 210, 942),
-    ("alm_print_int", 257, 912),
-    ("alm_tbl_set", 200, 767),
-    ("alm_tbl_new", 256, 768),
-    ("alm_tbl_free", 254, 576),
+    ("alm_print_int", 258, 913),
+    ("alm_tbl_set", 201, 769),
+    ("alm_tbl_new", 257, 769),
+    ("alm_tbl_free", 255, 577),
     ("alm_print_sep", 62, 238),
     ("alm_tbl_set_row", 63, 176),
     ("alm_tbl_get_skey", 53, 157),
     ("alm_tbl_set_skey", 52, 149),
     ("alm_tbl_reserve", 50, 132),
-    ("alm_tbl_len", 50, 69),
+    ("alm_tbl_len", 51, 70),
     ("sys_alloc_count", 79, 185),
     ("alm_tbl_get_any", 33, 79),
     ("alm_print_string", 32, 112),
@@ -139,11 +139,12 @@ fn the_lock_census_is_what_was_measured() {
     assert_eq!(names.len(), 321, "the lock directory's size moved");
     let clean: Vec<&String> = names
         .iter()
-        .filter(|n| {
-            !common::LEN_FAMILY_LOCKS.contains(&n.as_str()) && n.as_str() != common::ORPHAN_LOCK
-        })
+        .filter(|n| !common::LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect();
-    assert_eq!(clean.len(), 311, "the trustworthy set moved");
+    // [unhook 14.2] The orphan rejoined: len_reserve_default_surface's
+    // case lives in alm's corpus, so the trustworthy set is 311 + 1 and
+    // its lock's skeleton rides the census below.
+    assert_eq!(clean.len(), 312, "the trustworthy set moved");
 
     let mut total_calls = 0;
     let mut total_brs = 0;
@@ -173,13 +174,13 @@ fn the_lock_census_is_what_was_measured() {
         }
     }
 
-    assert_eq!(total_calls, 6_653, "calls");
-    assert_eq!(total_brs, 1_783, "br");
-    assert_eq!(total_rets, 311, "ret ptr");
+    assert_eq!(total_calls, 6_660, "calls");
+    assert_eq!(total_brs, 1_784, "br");
+    assert_eq!(total_rets, 312, "ret ptr");
     assert_eq!(total_phis, 562, "phi");
-    assert_eq!(total_lines, 9_309, "kept lines");
+    assert_eq!(total_lines, 9_318, "kept lines");
     assert_eq!(strregs, 52, ".alm_strreg");
-    assert_eq!(arg_kinds, 311, "@alm_arg_kind");
+    assert_eq!(arg_kinds, 312, "@alm_arg_kind");
     assert_eq!(cases.len(), 38, "the symbol set moved: {cases:?}");
 
     for (sym, c, n) in CENSUS {
@@ -200,15 +201,30 @@ fn the_lock_census_is_what_was_measured() {
 
 #[test]
 fn the_len_family_locks_are_not_the_oracles() {
+    // [unhook 14.2] The drift receipt, inverted to the current truth:
+    // alm's len locks are the 13.0 run-surface mints in alm's own lock
+    // store — the run law's `border_set` is in them and the pre-13.0
+    // `_ns`/`_b` symbol duplicates are not. The frozen oracle compiles
+    // the same bytes on the default surface (its argv never carries
+    // `--len`) and mints no border law at all — the run surface is
+    // alm-only, and this pin keeps that boundary visible until the
+    // oracle targets retire.
     let lock = common::lock_skeleton_lenient("len_runtime_border");
     for (sym, n) in [
-        ("alm_tbl_reserve_ns", 1),
-        ("alm_tbl_set_b", 2),
         ("alm_tbl_border_set", 1),
-        ("alm_tbl_set", 3),
+        ("alm_tbl_set", 5),
+        ("alm_tbl_reserve", 1),
     ] {
         assert_eq!(lock.symbols.get(sym), Some(&n), "lock {sym}");
     }
+    assert!(
+        !lock.symbols.contains_key("alm_tbl_reserve_ns"),
+        "lock alm_tbl_reserve_ns"
+    );
+    assert!(
+        !lock.symbols.contains_key("alm_tbl_set_b"),
+        "lock alm_tbl_set_b"
+    );
 
     let name = "len_runtime_border.lua";
     let source = std::fs::read_to_string(common::cases_dir().join(name))
@@ -218,6 +234,10 @@ fn the_len_family_locks_are_not_the_oracles() {
     for (sym, n) in [("alm_tbl_reserve", 1), ("alm_tbl_set", 4)] {
         assert_eq!(oracle.symbols.get(sym), Some(&n), "oracle {sym}");
     }
+    assert!(
+        !oracle.symbols.contains_key("alm_tbl_border_set"),
+        "the oracle minted the run law's border_set"
+    );
 }
 
 #[test]
@@ -227,16 +247,9 @@ fn every_lock_is_one_program() {
     for name in &names {
         let _ = common::lock_skeleton_lenient(name);
     }
-    assert!(
-        !common::cases_dir()
-            .join(format!("{}.lua", common::ORPHAN_LOCK))
-            .is_file(),
-        "the orphan gained a case; re-measure the census"
-    );
     println!(
-        "{} locks, one @alm_exec each; orphan {} has no case",
-        names.len(),
-        common::ORPHAN_LOCK
+        "{} locks, each one program's IR; every case is in alm's corpus",
+        names.len()
     );
 }
 

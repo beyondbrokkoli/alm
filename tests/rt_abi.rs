@@ -9,7 +9,7 @@
 //!    (mirror's law, the registry's `CORO`); the pin checks that
 //!    exception's precondition too, so nothing else can hide in it —
 //!
-//! over the 320 locked cases; plus the string-literal law that `declare `
+//! over the 321 locked cases; plus the string-literal law that `declare `
 //! text lives in the registry alone. (The code-level single-site seams
 //! live beside L7.5's in `tests/seam_pins.rs`.)
 
@@ -17,7 +17,7 @@ mod common;
 
 use alm::backend::decls::{ANCHOR_GAPS, CORO, PRINTS, RT_ABI, SymId};
 use alm::pipeline::Stage;
-use common::{ORPHAN_LOCK, case_text_of, cases_dir, compiled, locks_dir};
+use common::{case_text_of, cases_dir, compiled, locks_dir};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -108,14 +108,13 @@ fn lock_names() -> Vec<String> {
         })
         .collect();
     names.sort();
-    names.retain(|n| n != ORPHAN_LOCK);
     names
 }
 
 #[test]
 fn every_reference_is_declared_and_every_conditional_declare_is_used() {
     let names = lock_names();
-    assert_eq!(names.len(), 320, "the locked corpus moved: {}", names.len());
+    assert_eq!(names.len(), 321, "the locked corpus moved: {}", names.len());
     let mut modules = 0;
     for name in &names {
         let s = read(&emitted(name));
@@ -152,7 +151,7 @@ fn every_reference_is_declared_and_every_conditional_declare_is_used() {
         }
         modules += 1;
     }
-    assert_eq!(modules, 320);
+    assert_eq!(modules, 321);
 }
 
 fn backend_sources() -> Vec<(String, String)> {

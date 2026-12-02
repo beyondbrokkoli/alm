@@ -16,10 +16,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn cases_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_MIRROR_CASES") {
+    if let Ok(custom) = std::env::var("ALM_CASES_DIR") {
         return PathBuf::from(custom);
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mirror_experimental/cases")
+    // [unhook 14.2] alm's own corpus — the cases of record.
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cases")
 }
 
 fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -94,8 +95,8 @@ fn corpus_lex_sweep_matches_mirror() {
     let root = cases_dir();
     assert!(
         root.is_dir(),
-        "corpus root {} not found — point ALM_MIRROR_CASES at \
-         mirror_experimental/cases (the frozen oracle, REBASE_PLAN.md §3.3)",
+        "corpus root {} not found — point ALM_CASES_DIR at \
+         alm's own cases/ (the corpus of record)",
         root.display(),
     );
 

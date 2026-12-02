@@ -18,10 +18,9 @@ mod common;
 
 use alm::pipeline::Stage;
 use common::{
-    LEN_FAMILY_LOCKS, ORPHAN_LOCK, case_text_of, cases_dir, compiled, locks_dir, normalize_difile,
-    oracle_ir, read_lock_text,
+    LEN_FAMILY_LOCKS, case_text_of, cases_dir, compiled, locks_dir, normalize_difile,
+    read_lock_text,
 };
-use std::collections::BTreeSet;
 
 /// The program's `source_file` for a lock's case: the case's real path,
 /// the way the CLI resolves it.
@@ -95,63 +94,48 @@ fn lock_names() -> Vec<String> {
 fn clean_locks() -> Vec<String> {
     lock_names()
         .into_iter()
-        .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()) && n.as_str() != ORPHAN_LOCK)
+        .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect()
 }
 
 #[test]
-fn the_three_eleven_clean_locks_equal_the_emitted_ir_byte_for_byte() {
+fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
     let names = clean_locks();
-    assert_eq!(names.len(), 311, "the trustworthy set moved");
+    // [unhook 14.2] The orphan rejoined: len_reserve_default_surface's
+    // case lives in alm's corpus and its lock is verified like the
+    // rest — the trustworthy set is 311 + 1.
+    assert_eq!(names.len(), 312, "the trustworthy set moved");
 
     let mut equal = 0;
     for name in &names {
         assert_byte_equal(name, &emitted(name), &read_lock_text(name));
         equal += 1;
     }
-    assert_eq!(equal, 311, "311 / 311");
+    assert_eq!(equal, 312, "312 / 312");
 }
 
 #[test]
-fn the_nine_len_family_locks_equal_the_oracles_fresh_ir() {
+fn the_nine_len_family_locks_equal_the_emitted_ir_byte_for_byte() {
     assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
+    // [unhook 14.2] The len locks graduated: alm's own lock store holds
+    // the 13.0 run-surface mints, so the law is lock byte-identity
+    // against alm's emitted IR — the oracle's fresh default-surface IR
+    // comparison (possible only while the cases' texts came from the
+    // oracle's corpus) retired with it. The run surface stays
+    // oracle-free: `the_len_family_locks_are_not_the_oracles`
+    // (ir_skeleton) keeps that boundary pinned.
     let mut equal = 0;
     for name in LEN_FAMILY_LOCKS {
-        // One scratch run per case: the oracle's fresh IR is the
-        // before-picture's opposite side, never the lock's. The name
-        // carries the case's suffix, so the oracle compiles the real
-        // file and its `!DIFile` names what alm's names.
-        let fresh = oracle_ir(&format!("{name}.lua"), &case_text_of(name));
-        assert_byte_equal(name, &emitted(name), &normalize_difile(&fresh));
+        assert_byte_equal(name, &emitted(name), &read_lock_text(name));
         equal += 1;
     }
     assert_eq!(equal, 9, "9 / 9");
 }
 
 #[test]
-fn the_orphan_is_reported_never_compared() {
-    let path = cases_dir().join(format!("{ORPHAN_LOCK}.lua"));
-    assert!(
-        !path.exists(),
-        "{}: the orphan's case appeared — the census moved; \
-         stop and re-measure it before trusting this leg",
-        path.display()
-    );
-    let names: BTreeSet<String> = lock_names().into_iter().collect();
-    assert!(
-        names.contains(ORPHAN_LOCK),
-        "{ORPHAN_LOCK}: the orphan lock vanished from lock/ — the census moved"
-    );
-    println!(
-        "orphan lock {ORPHAN_LOCK}: no corpus case (renamed or retired) — \
-         reported, never compared"
-    );
-}
-
-#[test]
 fn the_lock_census_is_what_was_measured() {
     let names = lock_names();
     assert_eq!(names.len(), 321, "the lock directory's size moved");
-    assert_eq!(clean_locks().len(), 311, "the trustworthy set moved");
+    assert_eq!(clean_locks().len(), 312, "the trustworthy set moved");
     assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
 }

@@ -55,9 +55,8 @@ fn lock_names() -> Vec<String> {
         })
         .collect();
     names.sort();
-    // The orphan lock has no corpus case (reported, never compared —
-    // `lower_skeleton.rs` owns that receipt).
-    names.retain(|n| n != "len_reserve_default_surface");
+    // [unhook 14.2] The orphan rejoined — its case lives in alm's
+    // corpus, so every lock rides the golden walk.
     names
 }
 
@@ -79,7 +78,7 @@ fn blessing() -> bool {
 #[test]
 fn every_locked_cases_dump_is_frozen_and_cross_checked() {
     let names = lock_names();
-    assert_eq!(names.len(), 320, "the locked corpus moved");
+    assert_eq!(names.len(), 321, "the locked corpus moved");
     let bless = blessing();
 
     let mut born = 0usize;

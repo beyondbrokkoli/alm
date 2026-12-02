@@ -67,7 +67,7 @@ const CANARY: &str = "fn_defcollection_order.lua";
 
 /// The oracle's census over the corpus of record (`L6_BRIEF_6.4.md`
 /// §2), measured against the oracle before the port.
-const ORACLE_EVENTS: u64 = 12_207;
+const ORACLE_EVENTS: u64 = 12_059;
 const ORACLE_DRAGS: u64 = 3;
 
 const HEADER: &str = "[omni] ══ omni report ══";
@@ -374,14 +374,17 @@ fn omni_watcher_observes_without_touching() {
     let oracle = oracle_bin();
 
     let root = cases_dir();
-    let mut files = Vec::new();
-    collect_lua_files(&root, &mut files);
-    files.sort();
+    let mut pool = Vec::new();
+    collect_lua_files(&root, &mut pool);
+    pool.sort();
     assert!(
-        files.len() >= 449,
-        "corpus pool shrank: {} — the corpus of record is 449",
-        files.len()
+        pool.len() >= 450,
+        "corpus pool shrank: {} — alm's corpus of record is 450",
+        pool.len()
     );
+    // [unhook 14.2] the oracle walk: alm's corpus minus the nine
+    // beyond-oracle-surface files, the skip pinned by count.
+    let files = common::oracle_corpus_files();
     let canary_path = root.join(CANARY);
     assert!(
         canary_path.is_file(),

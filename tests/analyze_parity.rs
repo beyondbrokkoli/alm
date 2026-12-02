@@ -177,10 +177,7 @@ pub const RUNTIME_OWNED: &[&str] = &[
 ];
 
 fn mirror_binary() -> PathBuf {
-    let p = cases_dir()
-        .parent()
-        .expect("corpus root has a parent")
-        .join("target/release/alm");
+    let p = common::oracle_dir().join("target/release/alm");
     assert!(
         p.exists(),
         "the frozen oracle is missing — rebuild it:          (cd ../mirror_experimental && cargo build --release)"
@@ -250,20 +247,25 @@ fn alm_analyze(name: &str, text: &str) -> (bool, String) {
 }
 
 fn case_flags(text: &str) -> Vec<String> {
-    text.lines()
-        .find_map(|l| l.strip_prefix("-- FLAGS:"))
-        .map(|rest| rest.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default()
+    // [unhook 14.2] The oracle's surface boundary: `--len=` tokens are
+    // alm-only (13.0) — the oracle compiles the default surface of the
+    // same bytes.
+    common::oracle_flags_of(text)
 }
 
 #[test]
 fn analyze_tier_parity_against_the_frozen_oracle() {
     let binary = mirror_binary();
 
-    let mut files = Vec::new();
-    collect_lua_files(&cases_dir(), &mut files);
-    files.sort();
-    assert!(files.len() >= 449, "corpus pool shrank: {}", files.len());
+    let mut pool = Vec::new();
+    collect_lua_files(&cases_dir(), &mut pool);
+    pool.sort();
+    assert!(
+        pool.len() >= 450,
+        "corpus pool shrank: {} — alm's corpus of record is 450",
+        pool.len()
+    );
+    let files = pool;
 
     let mut both_accept = 0usize;
     let mut compile_refusals = 0usize;

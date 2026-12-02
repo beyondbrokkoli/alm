@@ -695,7 +695,7 @@ impl Census {
 fn ownership_corpus_sweep() {
     let corpus = corpus();
     assert!(
-        corpus.len() >= 449,
+        corpus.len() >= 450,
         "the corpus pool shrank: {}",
         corpus.len()
     );
@@ -744,7 +744,7 @@ fn ownership_corpus_sweep() {
 fn ownership_facts_match_the_oracle() {
     let corpus = corpus();
     assert!(
-        corpus.len() >= 449,
+        corpus.len() >= 450,
         "the corpus pool shrank: {}",
         corpus.len()
     );
@@ -853,9 +853,16 @@ fn ownership_facts_match_the_oracle() {
     assert_eq!(
         oracle,
         ExitCounts {
-            do_exit: 397,
+            // [unhook 14.2] +1 / +1 over the 6.3 pre-registration: the
+            // corpus of record grew by len_reserve_default_surface
+            // (13.0's alm-only default-surface pin), whose plate adds
+            // one do-exit free and one root-exit free. The nine
+            // len-flagged cases' plates were always in here — the
+            // oracle compiled their mirror copies' identical bytes on
+            // the default surface then as now.
+            do_exit: 398,
             stmt_temp: 19,
-            root_exit: 226,
+            root_exit: 227,
             ret_path: 10,
             cond_temp: 2,
             arm_temp: 4,
@@ -872,15 +879,15 @@ fn ownership_facts_match_the_oracle() {
     assert_eq!(alm.stmt_temp, 19, "stmt-temp entries over the corpus");
     assert_eq!(alm.cond_temp, 2, "cond-temp entries over the corpus");
     assert_eq!(alm.arm_temp, 4, "arm-temp entries over the corpus");
-    assert_eq!(alm.root_exit, 226, "root-exit frees over the corpus");
+    assert_eq!(alm.root_exit, 227, "root-exit frees over the corpus");
     assert_eq!(alm.ret_path, 10, "ret/break-path frees over the corpus");
     assert_eq!(alm.ret_keep, 35, "ret-keep frees and keys over the corpus");
     // At most by relation — a latched loop body re-plans under one key
     // — and equal as measured (6.2).
     assert_eq!(alm.arm_split, 2, "arm-split entries over the corpus");
     assert!(
-        alm.do_exit <= 397,
-        "{} do-exit frees over the corpus — at most the oracle's 397",
+        alm.do_exit <= 398,
+        "{} do-exit frees over the corpus — at most the oracle's 398",
         alm.do_exit
     );
 }

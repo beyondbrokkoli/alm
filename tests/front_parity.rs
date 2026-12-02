@@ -222,7 +222,7 @@ fn corpus_front_sweep_parses_clean_where_mirror_accepts() {
     files.sort();
     assert!(
         files.len() >= 440,
-        "corpus shrank to {} files — the frozen corpus of record is 449",
+        "corpus shrank to {} files — alm's corpus of record is 450",
         files.len(),
     );
 

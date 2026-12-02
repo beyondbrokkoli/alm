@@ -21,10 +21,22 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn cases_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_MIRROR_CASES") {
+    if let Ok(custom) = std::env::var("ALM_CASES_DIR") {
         return PathBuf::from(custom);
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mirror_experimental/cases")
+    // [unhook 14.2] alm's own corpus is the cases of record; the
+    // oracle's frozen copy is a strict subset (the superset proof:
+    // mirror-only = ∅, alm-only = len_reserve_default_surface.lua).
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cases")
+}
+
+/// The frozen oracle's repo root — mirror `87aca4c`. Only the oracle
+/// binary and its trace registry may derive from this; every
+/// oracle-consuming target retires by 14.5 and this helper dies with
+/// them (the last `mirror_experimental` references outside doc
+/// comments).
+pub fn oracle_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mirror_experimental")
 }
 
 /// The module tree the corpus's require cases anchor against (the
@@ -44,6 +56,41 @@ pub fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// The oracle's surface boundary: mirror `87aca4c` predates `--len`
+/// (13.0's alm-only law), so corpus files carrying it sit outside the
+/// frozen oracle's contract. The oracle-consuming corpus walks skip
+/// them under the pinned count — their parity duty lives in
+/// `len_run_pins`, the corpus EXPECTs, and the LuaJIT judge. Dies with
+/// the oracle targets (14.3–14.5).
+pub fn beyond_oracle_surface(text: &str) -> bool {
+    text.lines()
+        .find_map(|l| l.strip_prefix("-- FLAGS:"))
+        .is_some_and(|flags| flags.split_whitespace().any(|w| w.starts_with("--len=")))
+}
+
+pub const BEYOND_ORACLE_SURFACE: usize = 9;
+
+/// The corpus walk the oracle-consuming sweeps share: alm's full pool,
+/// minus the beyond-oracle-surface files, the skip pinned by count.
+pub fn oracle_corpus_files() -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    collect_lua_files(&cases_dir(), &mut all);
+    all.sort();
+    let before = all.len();
+    all.retain(|path| {
+        std::fs::read_to_string(path)
+            .map(|text| !beyond_oracle_surface(&text))
+            .unwrap_or(true)
+    });
+    assert_eq!(
+        before - all.len(),
+        BEYOND_ORACLE_SURFACE,
+        "the beyond-oracle-surface skip moved: {} files carry --len",
+        before - all.len(),
+    );
+    all
 }
 
 /// The deterministic xorshift64* generator (mirror's property harness,
@@ -502,11 +549,7 @@ struct OracleRun {
 /// limit 0 (the oracle aborts by design on 17 cases) and no watcher
 /// variables.
 fn run_oracle(name: &str, text: &str) -> OracleRun {
-    let cases = cases_dir();
-    let binary = cases
-        .parent()
-        .expect("corpus root has a parent")
-        .join("target/release/alm");
+    let binary = oracle_dir().join("target/release/alm");
     assert!(
         binary.is_file(),
         "the frozen oracle is missing — rebuild it: \
@@ -521,7 +564,7 @@ fn run_oracle(name: &str, text: &str) -> OracleRun {
     ));
     std::fs::create_dir_all(&scratch).expect("oracle scratch dir");
 
-    let own_path = cases.join(name);
+    let own_path = cases_dir().join(name);
     let file = if own_path.is_file() {
         own_path
     } else {
@@ -533,13 +576,11 @@ fn run_oracle(name: &str, text: &str) -> OracleRun {
         written
     };
 
-    let flags: Vec<String> = text
-        .lines()
-        .find_map(|l| l.strip_prefix("-- FLAGS:"))
-        .into_iter()
-        .flat_map(str::split_whitespace)
-        .map(str::to_string)
-        .collect();
+    // [unhook 14.2] The oracle's surface boundary: mirror `87aca4c`
+    // predates `--len` (13.0's alm-only law), so its argv never
+    // carries one — the oracle compiles the default surface of the
+    // same bytes.
+    let flags = oracle_flags_of(text);
     let out = std::process::Command::new("sh")
         .args(["-c", "ulimit -c 0 && exec \"$@\"", "sh"])
         .arg(&binary)
@@ -571,10 +612,7 @@ pub fn oracle_exit_counts(name: &str, text: &str) -> ExitCounts {
     });
     let _ = std::fs::remove_dir_all(&scratch);
 
-    let registry_path = cases_dir()
-        .parent()
-        .expect("corpus root has a parent")
-        .join("trace_signals.txt");
+    let registry_path = oracle_dir().join("trace_signals.txt");
     let registry = std::fs::read_to_string(&registry_path)
         .unwrap_or_else(|e| panic!("{} unreadable: {e}", registry_path.display()));
     let slots = trace_slots(&registry);
@@ -596,6 +634,21 @@ pub fn oracle_exit_counts(name: &str, text: &str) -> ExitCounts {
         arm_split: count("JOIN_ARM_SPLIT"),
         scalar_skip: count("DO_EXIT_SCALAR_SKIP"),
     }
+}
+
+/// The oracle's argv for one case's FLAGS: the case's own flags minus
+/// every `--len=` token — the oracle's surface boundary (mirror
+/// `87aca4c` predates 13.0's alm-only len law, so the oracle compiles
+/// the default surface of the same bytes). Dies with the oracle
+/// targets (14.3–14.5).
+pub fn oracle_flags_of(text: &str) -> Vec<String> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("-- FLAGS:"))
+        .into_iter()
+        .flat_map(str::split_whitespace)
+        .map(str::to_string)
+        .filter(|flag| !flag.starts_with("--len="))
+        .collect()
 }
 
 /// The oracle's verdict on one program: whether it accepted the
@@ -773,9 +826,6 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
     "len_store_value_border",
 ];
 
-/// The one lock with no corpus case (L7_BRIEF_7.1.md §2C test 5).
-pub const ORPHAN_LOCK: &str = "len_reserve_default_surface";
-
 /// §4.3's symbols plus the eight instruction families no lock
 /// witnesses. A clean lock's calls must all be in this set; the
 /// lenient reader is the stale-lock witness's exception.
@@ -845,10 +895,10 @@ pub struct Skeleton {
 }
 
 pub fn locks_dir() -> PathBuf {
-    cases_dir()
-        .parent()
-        .expect("corpus root has a parent")
-        .join("lock")
+    // [unhook 14.2] alm's own lock store — the battery maintains it and
+    // it is byte-identical to the shared scratch copy the mirror tree
+    // used to back this derivation with.
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lock")
 }
 
 pub fn lock_skeleton(name: &str) -> Skeleton {
