@@ -8,8 +8,9 @@ use alm::abi::{ALM_ARG_NONE, AlmElem, elem_kind_code, elem_size};
 use alm::analysis::build_context;
 use alm::ast::{NodeId, Stmt};
 use alm::ir::{
-    BasicBlock, BlockId, CellGet, CellSet, CellSetFast, CmpRegs, Instruction, IrProgram, MoveRegs,
-    NumRegs, NumRegsRhs, PackRegs, PhiRegs, RegId, TableKey, Terminator, UnaryNum,
+    AnyReg, BasicBlock, BlockId, CellGet, CmpRegs, Instr, Instruction, IrProgram, MoveRegs,
+    NumRegs, NumRegsRhs, PackRegs, PhiRegs, RegId, StoreAttrs, StoreFace, TableKey, Terminator,
+    TypedReg, UnaryNum,
 };
 use alm::pipeline::front;
 use alm::shape::{LayoutVerdict, ShapeFacts, Ty};
@@ -1481,36 +1482,36 @@ struct IrFacts {
 /// The register an instruction defines, if any — exhaustive over all
 /// 51 variants. `collect_facts` uses it for the SSA check.
 fn def_reg(instr: &Instruction) -> Option<RegId> {
-    match instr {
-        Instruction::LoadInt { target, .. } => Some(target.id),
-        Instruction::StrKey { target, .. } => Some(target.id),
-        Instruction::StrKeyConst { target, .. } => Some(target.id),
-        Instruction::LoadFloat { target, .. } => Some(target.id),
-        Instruction::LoadBool { target, .. } => Some(target.id),
-        Instruction::LoadAnyZero { target } => Some(target.id),
-        Instruction::LoadString { target, .. } => Some(target.id),
-        Instruction::StrLen { target, .. } => Some(target.id),
-        Instruction::StrConcat { target, .. } => Some(target.id),
-        Instruction::StrToNumber { target, .. } => Some(target.id),
-        Instruction::AnyLen { target, .. } => Some(target.id),
-        Instruction::TableLen { target, .. } => Some(target.id),
-        Instruction::AnyPack { target, .. } => Some(target.id),
-        Instruction::LoadNull { target } => Some(target.id),
-        Instruction::BindArgs { target } => Some(target.id),
-        Instruction::TableNew { target, .. } => Some(target.id),
-        Instruction::SysAllocCount { target } => Some(target.id),
-        Instruction::SysExecCount { target } => Some(target.id),
-        Instruction::AsyncCreate { target, .. } => Some(target.id),
-        Instruction::AsyncResume { target, .. } => Some(target.id),
-        Instruction::AsyncYield { target, .. } => Some(target.id),
-        Instruction::AsyncStatus { target, .. } => Some(target.id),
-        Instruction::AsyncClose { target, .. } => Some(target.id),
-        Instruction::FfiLoad { target, .. } => Some(target.id),
-        Instruction::FfiArgKind { target, .. } => Some(target.id),
-        Instruction::Sitofp { target, .. } => Some(target.id),
-        Instruction::Div { target, .. } => Some(target.id),
-        Instruction::Not { target, .. } => Some(target.id),
-        Instruction::Move(m) => Some(match m {
+    match instr.view() {
+        Instr::LoadInt { target, .. } => Some(target.id),
+        Instr::StrKey { target, .. } => Some(target.id),
+        Instr::StrKeyConst { target, .. } => Some(target.id),
+        Instr::LoadFloat { target, .. } => Some(target.id),
+        Instr::LoadBool { target, .. } => Some(target.id),
+        Instr::LoadAnyZero { target } => Some(target.id),
+        Instr::LoadString { target, .. } => Some(target.id),
+        Instr::StrLen { target, .. } => Some(target.id),
+        Instr::StrConcat { target, .. } => Some(target.id),
+        Instr::StrToNumber { target, .. } => Some(target.id),
+        Instr::AnyLen { target, .. } => Some(target.id),
+        Instr::TableLen { target, .. } => Some(target.id),
+        Instr::AnyPack { target, .. } => Some(target.id),
+        Instr::LoadNull { target } => Some(target.id),
+        Instr::BindArgs { target } => Some(target.id),
+        Instr::TableNew { target, .. } => Some(target.id),
+        Instr::SysAllocCount { target } => Some(target.id),
+        Instr::SysExecCount { target } => Some(target.id),
+        Instr::AsyncCreate { target, .. } => Some(target.id),
+        Instr::AsyncResume { target, .. } => Some(target.id),
+        Instr::AsyncYield { target, .. } => Some(target.id),
+        Instr::AsyncStatus { target, .. } => Some(target.id),
+        Instr::AsyncClose { target, .. } => Some(target.id),
+        Instr::FfiLoad { target, .. } => Some(target.id),
+        Instr::FfiArgKind { target, .. } => Some(target.id),
+        Instr::Sitofp { target, .. } => Some(target.id),
+        Instr::Div { target, .. } => Some(target.id),
+        Instr::Not { target, .. } => Some(target.id),
+        Instr::Move(m) => Some(match m {
             MoveRegs::Int { target, .. } => target.id,
             MoveRegs::Float { target, .. } => target.id,
             MoveRegs::Bool { target, .. } => target.id,
@@ -1519,7 +1520,7 @@ fn def_reg(instr: &Instruction) -> Option<RegId> {
             MoveRegs::Byte { target, .. } => target.id,
             MoveRegs::Any { target, .. } => target.id,
         }),
-        Instruction::TableGet(g) => Some(match g {
+        Instr::TableGet(g) => Some(match g {
             CellGet::Int { target, .. } => target.id,
             CellGet::Float { target, .. } => target.id,
             CellGet::Bool { target, .. } => target.id,
@@ -1527,45 +1528,43 @@ fn def_reg(instr: &Instruction) -> Option<RegId> {
             CellGet::Byte { target, .. } => target.id,
             CellGet::Any { target, .. } => target.id,
         }),
-        Instruction::Add(n) | Instruction::Sub(n) | Instruction::Mul(n) => Some(match n {
+        Instr::Add(n) | Instr::Sub(n) | Instr::Mul(n) => Some(match n {
             NumRegs::Int { target, .. } => target.id,
             NumRegs::Float { target, .. } => target.id,
         }),
-        Instruction::IntDiv(n) | Instruction::Mod(n) => Some(match n {
+        Instr::IntDiv(n) | Instr::Mod(n) => Some(match n {
             NumRegsRhs::Int { target, .. } => target.id,
             NumRegsRhs::Float { target, .. } => target.id,
         }),
-        Instruction::Neg(u) => Some(match u {
+        Instr::Neg(u) => Some(match u {
             UnaryNum::Int { target, .. } => target.id,
             UnaryNum::Float { target, .. } => target.id,
         }),
-        Instruction::Less(c) | Instruction::Leq(c) | Instruction::Geq(c) | Instruction::Eq(c) => {
-            Some(match c {
-                CmpRegs::Int { target, .. } => target.id,
-                CmpRegs::Float { target, .. } => target.id,
-                CmpRegs::Bool { target, .. } => target.id,
-                CmpRegs::Str { target, .. } => target.id,
-                CmpRegs::Ptr { target, .. } => target.id,
-                CmpRegs::Any { target, .. } => target.id,
-            })
-        }
-        Instruction::Phi(p) => Some(match p {
+        Instr::Less(c) | Instr::Leq(c) | Instr::Geq(c) | Instr::Eq(c) => Some(match c {
+            CmpRegs::Int { target, .. } => target.id,
+            CmpRegs::Float { target, .. } => target.id,
+            CmpRegs::Bool { target, .. } => target.id,
+            CmpRegs::Str { target, .. } => target.id,
+            CmpRegs::Ptr { target, .. } => target.id,
+            CmpRegs::Any { target, .. } => target.id,
+        }),
+        Instr::Phi(p) => Some(match p {
             PhiRegs::Int { target, .. } => target.id,
             PhiRegs::Float { target, .. } => target.id,
             PhiRegs::Bool { target, .. } => target.id,
             PhiRegs::Ptr { target, .. } => target.id,
             PhiRegs::Any { target, .. } => target.id,
         }),
-        Instruction::AssertGuard { .. }
-        | Instruction::ErrorRaise { .. }
-        | Instruction::TableReserve { .. }
-        | Instruction::TableReserveWidened { .. }
-        | Instruction::TableSetFast(_)
-        | Instruction::TableSet(_)
-        | Instruction::TableFree { .. }
-        | Instruction::TableFreeExcept { .. }
-        | Instruction::FfiCall { .. }
-        | Instruction::Print { .. } => None,
+        Instr::AssertGuard { .. }
+        | Instr::ErrorRaise { .. }
+        | Instr::TableReserve { .. }
+        | Instr::TableReserveWidened { .. }
+        | Instr::TableSetFast { .. }
+        | Instr::TableSet { .. }
+        | Instr::TableFree { .. }
+        | Instr::TableFreeExcept { .. }
+        | Instr::FfiCall { .. }
+        | Instr::Print { .. } => None,
     }
 }
 
@@ -1593,34 +1592,34 @@ fn collect_facts(program: &IrProgram, where_: &str) -> IrFacts {
                     block.id
                 );
             }
-            match instr {
+            match instr.view() {
                 // The five literal-load shapes the reader folds, one
                 // hop only: `add i64 0, C` (LoadInt and StrKeyConst
                 // alike), `fadd double 0.0, X`, `or i1 0, B`,
                 // `inttoptr i64 0 to ptr` (null), `add i128 0, 0`.
-                Instruction::LoadInt { target, val } => {
+                Instr::LoadInt { target, val } => {
                     facts.literals.insert(target.id, val.to_string());
                 }
-                Instruction::StrKeyConst { target, val } => {
+                Instr::StrKeyConst { target, val } => {
                     facts.literals.insert(target.id, val.to_string());
                 }
-                Instruction::LoadFloat { target, val } => {
+                Instr::LoadFloat { target, val } => {
                     facts.literals.insert(target.id, format!("{val:?}"));
                 }
-                Instruction::LoadBool { target, val } => {
+                Instr::LoadBool { target, val } => {
                     facts
                         .literals
                         .insert(target.id, (if *val { "1" } else { "0" }).to_string());
                 }
-                Instruction::LoadAnyZero { target } => {
+                Instr::LoadAnyZero { target } => {
                     facts.literals.insert(target.id, "0".to_string());
                 }
-                Instruction::LoadNull { target } => {
+                Instr::LoadNull { target } => {
                     facts.literals.insert(target.id, "null".to_string());
                 }
                 // A string's pooled handle is a register, never a
                 // literal — its bytes enter the strtab pool.
-                Instruction::LoadString { val, .. } => {
+                Instr::LoadString { val, .. } => {
                     facts.str_pool.insert(val.clone());
                 }
                 // NOTE for the day FfiCall support lands: the backend
@@ -1641,6 +1640,17 @@ struct Emitter<'a> {
     facts: &'a IrFacts,
     sk: Skeleton,
     where_: String,
+}
+
+/// A store's two symbol facts, the same derivation on either lane:
+/// a row is a `Ptr` value the destination OWNS — the attrs say so,
+/// never the register (a string is a `Ptr` value too, and a handle) —
+/// and the Any face is an `Any` register. The rest is the plain store.
+fn store_faces(value: &TypedReg, attrs: &StoreAttrs) -> (bool, bool) {
+    (
+        attrs.face == Some(StoreFace::Row),
+        matches!(value.reg, AnyReg::Any(_)),
+    )
 }
 
 impl Emitter<'_> {
@@ -1733,7 +1743,8 @@ impl Emitter<'_> {
 
     fn emit_block(&mut self, block: &BasicBlock) {
         for (i, instr) in block.instrs.iter().enumerate() {
-            if let Instruction::TableSetFast(fast) = instr {
+            if let Instr::TableSetFast { cont, .. } = instr.view() {
+                let cont = *cont;
                 // The backend asserts the invariant itself
                 // (`M:backend.rs:825–833`): a fast store ends its
                 // block, the block jumps to its own continuation, and
@@ -1746,18 +1757,16 @@ impl Emitter<'_> {
                     block.id
                 );
                 match &block.terminator {
-                    Some(Terminator::Jump(b)) if *b == fast.cont() => {}
+                    Some(Terminator::Jump(b)) if *b == cont => {}
                     other => panic!(
                         "{}: a fast store's block must jump to its own \
                          continuation — block b{} ends in {other:?} but the \
                          store continues to b{}",
-                        self.where_,
-                        block.id,
-                        fast.cont()
+                        self.where_, block.id, cont
                     ),
                 }
-                self.emit_fast_store(fast);
-                self.br(None, fast.cont(), None);
+                self.emit_fast_store(instr);
+                self.br(None, cont, None);
                 return;
             }
             self.emit_instr(instr);
@@ -1765,58 +1774,24 @@ impl Emitter<'_> {
         self.emit_term(&block.terminator);
     }
 
-    fn emit_fast_store(&mut self, fast: &CellSetFast) {
-        let (table, index, value, row_symbol, any_face, layout, cont) = match fast {
-            CellSetFast::Int {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, false, false, layout, *cont),
-            CellSetFast::Float {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, false, false, layout, *cont),
-            CellSetFast::Bool {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, false, false, layout, *cont),
-            CellSetFast::Byte {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, false, false, layout, *cont),
-            CellSetFast::Row {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, true, false, layout, *cont),
-            CellSetFast::Handle {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, false, false, layout, *cont),
-            CellSetFast::Any {
-                table,
-                index,
-                value,
-                layout,
-                cont,
-            } => (table, index, value.id, false, true, layout, *cont),
+    /// The fast store's line. `emit_block` routes it here as its
+    /// block's last instruction; the symbols derive from the face and
+    /// the value's repr — the same two facts the checked store reads
+    /// (`store_faces`), on the admitted key.
+    fn emit_fast_store(&mut self, instr: &Instruction) {
+        let Instr::TableSetFast {
+            table,
+            key,
+            value,
+            attrs,
+            layout,
+            ..
+        } = instr.view()
+        else {
+            unreachable!("emit_block routes only a fast store to emit_fast_store")
         };
+        let (row_symbol, any_face) = store_faces(value, attrs);
+        let (table, key, value) = (table.id, key.id, value.reg.id());
         match layout {
             LayoutVerdict::Dense => {
                 // Dense prints no call: a raw GEP store the reader drops.
@@ -1834,7 +1809,7 @@ impl Emitter<'_> {
                 self.call(
                     sym,
                     None,
-                    vec![self.op(table.id), self.op(index.id), self.op(value)],
+                    vec![self.op(table), self.op(key), self.op(value)],
                 );
             }
             LayoutVerdict::Growing | LayoutVerdict::BoundsFail => panic!(
@@ -1843,7 +1818,6 @@ impl Emitter<'_> {
                 self.where_
             ),
         }
-        let _ = cont;
     }
 
     fn emit_term(&mut self, term: &Option<Terminator>) {
@@ -1860,65 +1834,63 @@ impl Emitter<'_> {
     }
 
     fn emit_instr(&mut self, instr: &Instruction) {
-        match instr {
+        match instr.view() {
             // Literal loads, moves and the scalar arithmetic print no
             // kept line (the reader drops them; `%vN.bz` is the one
             // mangled temp that survives, below).
-            Instruction::LoadInt { .. }
-            | Instruction::StrKeyConst { .. }
-            | Instruction::LoadFloat { .. }
-            | Instruction::LoadBool { .. }
-            | Instruction::LoadAnyZero { .. }
-            | Instruction::LoadString { .. }
-            | Instruction::LoadNull { .. }
-            | Instruction::BindArgs { .. }
-            | Instruction::Move(_)
-            | Instruction::Add(_)
-            | Instruction::Sub(_)
-            | Instruction::Mul(_)
-            | Instruction::Sitofp { .. }
-            | Instruction::Div { .. }
-            | Instruction::Neg(_)
-            | Instruction::Not { .. } => {}
-            Instruction::StrKey { target, s } => self.call(
+            Instr::LoadInt { .. }
+            | Instr::StrKeyConst { .. }
+            | Instr::LoadFloat { .. }
+            | Instr::LoadBool { .. }
+            | Instr::LoadAnyZero { .. }
+            | Instr::LoadString { .. }
+            | Instr::LoadNull { .. }
+            | Instr::BindArgs { .. }
+            | Instr::Move(_)
+            | Instr::Add(_)
+            | Instr::Sub(_)
+            | Instr::Mul(_)
+            | Instr::Sitofp { .. }
+            | Instr::Div { .. }
+            | Instr::Neg(_)
+            | Instr::Not { .. } => {}
+            Instr::StrKey { target, s } => self.call(
                 "alm_str_key",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(s.id)],
             ),
-            Instruction::StrLen { target, s } => self.call(
+            Instr::StrLen { target, s } => self.call(
                 "alm_str_len",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(s.id)],
             ),
-            Instruction::StrConcat { target, l, r } => self.call(
+            Instr::StrConcat { target, l, r } => self.call(
                 "alm_str_concat",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(l.id), self.op(r.id)],
             ),
-            Instruction::StrToNumber { target, s } => self.call(
+            Instr::StrToNumber { target, s } => self.call(
                 "alm_str_tonumber",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(s.id)],
             ),
-            Instruction::AssertGuard { cond, msg } => self.call(
+            Instr::AssertGuard { cond, msg } => self.call(
                 "alm_assert_guard",
                 None,
                 vec![self.op(cond.id), self.op(msg.id)],
             ),
-            Instruction::ErrorRaise { msg } => {
-                self.call("alm_error_raise", None, vec![self.op(msg.id)])
-            }
-            Instruction::AnyLen { target, source } => self.call(
+            Instr::ErrorRaise { msg } => self.call("alm_error_raise", None, vec![self.op(msg.id)]),
+            Instr::AnyLen { target, source } => self.call(
                 "alm_any_len",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(source.id)],
             ),
-            Instruction::TableLen { target, table } => self.call(
+            Instr::TableLen { target, table } => self.call(
                 "alm_tbl_len",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(table.id)],
             ),
-            Instruction::AnyPack { target, source } => match source {
+            Instr::AnyPack { target, source } => match source {
                 PackRegs::Int(r) => self.call(
                     "alm_any_from_int",
                     Some(format!("%v{}", target.id)),
@@ -1943,7 +1915,7 @@ impl Emitter<'_> {
                     vec![self.op(r.id)],
                 ),
             },
-            Instruction::TableNew {
+            Instr::TableNew {
                 target,
                 elem,
                 flags,
@@ -1955,7 +1927,7 @@ impl Emitter<'_> {
                     vec![elem_size(elem).to_string(), byte.to_string()],
                 );
             }
-            Instruction::TableGet(g) => {
+            Instr::TableGet(g) => {
                 let (target, table, index, any_face) = match g {
                     CellGet::Int {
                         target,
@@ -2018,44 +1990,14 @@ impl Emitter<'_> {
                 }
                 self.call(sym, Some(format!("%v{target}")), operands);
             }
-            Instruction::TableSet(s) => {
-                let (table, index, value, is_row, any_face) = match s {
-                    CellSet::Int {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, false, false),
-                    CellSet::Float {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, false, false),
-                    CellSet::Bool {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, false, false),
-                    CellSet::Row {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, true, false),
-                    CellSet::Handle {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, false, false),
-                    CellSet::Byte {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, false, false),
-                    CellSet::Any {
-                        table,
-                        index,
-                        value,
-                    } => (table.id, index, value.id, false, true),
-                };
+            Instr::TableSet {
+                table,
+                key,
+                value,
+                attrs,
+            } => {
+                let (is_row, any_face) = store_faces(value, attrs);
+                let (table, index, value) = (table.id, *key, value.reg.id());
                 // The skey path has one symbol for both faces —
                 // string keys live in the reserved positive range,
                 // so there is no refuse arm (the backend's match).
@@ -2074,20 +2016,20 @@ impl Emitter<'_> {
                 self.call(
                     sym,
                     None,
-                    vec![self.op(table), self.key(index), self.op(value)],
+                    vec![self.op(table), self.key(&index), self.op(value)],
                 );
             }
-            Instruction::TableSetFast(_) => {
+            Instr::TableSetFast { .. } => {
                 panic!(
                     "{}: a fast store reached the plain instruction walk — \
                      it only emits as its block's last instruction",
                     self.where_
                 );
             }
-            Instruction::TableFree { table } => {
+            Instr::TableFree { table } => {
                 self.call("alm_tbl_free", None, vec![self.op(table.id)]);
             }
-            Instruction::TableFreeExcept { table, keeps } => {
+            Instr::TableFreeExcept { table, keeps } => {
                 // One keep names `alm_tbl_free_except`; two or more
                 // name `…_n` with the count last — the keeps ride the
                 // `%kfN` alloca in order (`M:backend.rs:616–640`).
@@ -2110,12 +2052,12 @@ impl Emitter<'_> {
                     self.call("alm_tbl_free_except_n", None, operands);
                 }
             }
-            Instruction::TableReserve { table, bound } => self.call(
+            Instr::TableReserve { table, bound } => self.call(
                 "alm_tbl_reserve",
                 None,
                 vec![self.op(table.id), self.op(bound.id)],
             ),
-            Instruction::TableReserveWidened {
+            Instr::TableReserveWidened {
                 table,
                 bound,
                 offset,
@@ -2124,18 +2066,18 @@ impl Emitter<'_> {
                 None,
                 vec![self.op(table.id), self.op(bound.id), self.op(offset.id)],
             ),
-            Instruction::SysAllocCount { target } => {
+            Instr::SysAllocCount { target } => {
                 self.call("sys_alloc_count", Some(format!("%v{}", target.id)), vec![]);
             }
-            Instruction::SysExecCount { target } => {
+            Instr::SysExecCount { target } => {
                 self.call("sys_exec_count", Some(format!("%v{}", target.id)), vec![]);
             }
-            Instruction::AsyncCreate { target, lib } => self.call(
+            Instr::AsyncCreate { target, lib } => self.call(
                 "alm_coro_create",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(lib.id)],
             ),
-            Instruction::AsyncResume {
+            Instr::AsyncResume {
                 target,
                 handle,
                 args,
@@ -2144,27 +2086,27 @@ impl Emitter<'_> {
                 Some(format!("%v{}", target.id)),
                 vec![self.op(handle.id), self.op(args.id)],
             ),
-            Instruction::AsyncYield { target, value } => self.call(
+            Instr::AsyncYield { target, value } => self.call(
                 "alm_coro_yield",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(value.id)],
             ),
-            Instruction::AsyncStatus { target, handle } => self.call(
+            Instr::AsyncStatus { target, handle } => self.call(
                 "alm_coro_status",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(handle.id)],
             ),
-            Instruction::AsyncClose { target, handle } => self.call(
+            Instr::AsyncClose { target, handle } => self.call(
                 "alm_coro_close",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(handle.id)],
             ),
-            Instruction::FfiLoad { target, path } => self.call(
+            Instr::FfiLoad { target, path } => self.call(
                 "alm_ffi_load",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(path.id)],
             ),
-            Instruction::FfiArgKind { target, lib } => self.call(
+            Instr::FfiArgKind { target, lib } => self.call(
                 "alm_ffi_arg_kind",
                 Some(format!("%v{}", target.id)),
                 vec![self.op(lib.id)],
@@ -2172,7 +2114,7 @@ impl Emitter<'_> {
             // The backend prints the ffi symbol through the strtab's
             // global — a spelling the reader never resolved, with no
             // lock witness. Fail loudly; never guess (`§4.2`).
-            Instruction::FfiCall { .. } => panic!(
+            Instr::FfiCall { .. } => panic!(
                 "{}: FfiCall has no lock witness and its .ll spelling is \
                  unpinned — failing loudly, never guessing",
                 self.where_
@@ -2182,7 +2124,7 @@ impl Emitter<'_> {
             // `Some(k) if k != 0` vs everything else, exactly the
             // backend's match (`M:backend.rs:1809–1826`, `mod_op`
             // alike). One argument: the divisor.
-            Instruction::IntDiv(n) | Instruction::Mod(n) => match n {
+            Instr::IntDiv(n) | Instr::Mod(n) => match n {
                 NumRegsRhs::Int {
                     right, rhs_const, ..
                 } if !matches!(rhs_const, Some(k) if *k != 0) => {
@@ -2193,10 +2135,7 @@ impl Emitter<'_> {
             // The backend's `cmp_regs` sends every Any-face comparison
             // to `alm_any_eq` (`M:backend.rs:1445–1490`) — the result
             // is `%a{target}.eq`, canonicalized to `%v{target}`.
-            Instruction::Less(c)
-            | Instruction::Leq(c)
-            | Instruction::Geq(c)
-            | Instruction::Eq(c) => {
+            Instr::Less(c) | Instr::Leq(c) | Instr::Geq(c) | Instr::Eq(c) => {
                 if let CmpRegs::Any {
                     target,
                     left,
@@ -2210,7 +2149,7 @@ impl Emitter<'_> {
                     );
                 }
             }
-            Instruction::Phi(p) => match p {
+            Instr::Phi(p) => match p {
                 PhiRegs::Int { target, args } => {
                     self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
                 }
@@ -2227,7 +2166,7 @@ impl Emitter<'_> {
                     self.phi(target.id, args.iter().map(|&(b, r)| (b, r.id)))
                 }
             },
-            Instruction::Print { operands } => {
+            Instr::Print { operands } => {
                 for (i, (reg, ty)) in operands.iter().enumerate() {
                     if i > 0 {
                         self.call("alm_print_sep", None, vec![]);

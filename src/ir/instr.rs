@@ -1,11 +1,28 @@
-//! The IR instructions — mirror ir.rs lines 1028-1240, verbatim.
+//! The IR instructions — mirror ir.rs lines 1028-1240.
+//!
+//! 7.4 split an instruction in two faces (law 4, `L7_DESIGN.md`
+//! §4). `Instr` is the shape — every field public, every pattern
+//! legal — and the only thing a reader matches (`Instruction::view`
+//! hands it out). `Instruction` is the program's instruction: the same
+//! shape behind a private field, so no code outside `bridges` builds
+//! one or writes into one. Rust gives an enum no private fields (a
+//! variant's fields share the enum's visibility — E0449 forbids the
+//! qualifier), which is why the seal is a newtype and not a visibility
+//! keyword; the cures' mechanism, `LOG.md` → 7.4 Discovered.
+//!
+//! The store family is one store each (law 3): `TableSet { table, key,
+//! value: TypedReg, attrs }` and its fast twin carry the element type
+//! on the value — the seven `CellSet` variants and the seven
+//! `CellSetFast` variants they replace are gone. `CellGet` keeps its
+//! six: P1 is the store family only.
 use super::cell::{
-    CellGet, CellSet, CellSetFast, CmpRegs, MoveRegs, NumRegs, NumRegsRhs, PackRegs, PhiRegs,
+    CellGet, CmpRegs, MoveRegs, NumRegs, NumRegsRhs, PackRegs, PhiRegs, StoreAttrs, TableKey,
     UnaryNum,
 };
-use super::reg::BlockId;
-use super::reg::{Any, Bool, Float, Int, Ptr, Reg, RegId, RegKind, Str, StrKey};
-use crate::shape::Ty;
+use super::reg::{Any, BlockId, Bool, Float, Int, Ptr, Reg, RegId, RegKind, Str, StrKey, TypedReg};
+use crate::shape::{LayoutVerdict, Ty};
+
+pub mod bridges;
 
 #[derive(Debug, Clone)]
 pub enum Terminator {
@@ -19,8 +36,13 @@ pub enum Terminator {
     Return(Reg<Ptr>),
 }
 
+/// An instruction's shape — the read face. A reader matches
+/// `instr.view()`; every field is public and every pattern is legal.
+/// Building an `Instr` is anyone's right and buys nothing: only
+/// `bridges` can make it an `Instruction`, and only an `Instruction`
+/// enters a program.
 #[derive(Debug, Clone)]
-pub enum Instruction {
+pub enum Instr {
     LoadInt {
         target: Reg<Int>,
         val: i64,
@@ -104,6 +126,8 @@ pub enum Instruction {
     TableNew {
         target: Reg<Ptr>,
         elem: Ty,
+        /// The minted flags byte — `NewFlags` assembled it at the one
+        /// bridge, and `alm_tbl_new` reads it as is (law 6).
         flags: u8,
     },
     TableGet(CellGet),
@@ -120,8 +144,29 @@ pub enum Instruction {
         bound: Reg<Int>,
         offset: Reg<Int>,
     },
-    TableSetFast(CellSetFast),
-    TableSet(CellSet),
+    /// The one store on the admitted-key lane. `layout` and `cont` are
+    /// the lane's own facts: the layout the walk proved, and the
+    /// continuation block the store's block jumps to — the fast
+    /// lane's terminator exception, in the dump and the projection
+    /// alike.
+    TableSetFast {
+        table: Reg<Ptr>,
+        key: Reg<Int>,
+        value: TypedReg,
+        attrs: StoreAttrs,
+        layout: LayoutVerdict,
+        cont: BlockId,
+    },
+    /// The one store, checked lane (law 3): a register, the lattice
+    /// type it stores as, and the attributes the mint decided — the
+    /// ownership face among them, so the refuse path trusts the attr,
+    /// never the destination's header bit.
+    TableSet {
+        table: Reg<Ptr>,
+        key: TableKey,
+        value: TypedReg,
+        attrs: StoreAttrs,
+    },
     TableFree {
         table: Reg<Ptr>,
     },
@@ -203,6 +248,23 @@ pub enum Instruction {
     Print {
         operands: Vec<(RegId, Ty)>,
     },
+}
+
+/// The program's instruction: an `Instr` behind a private field (law
+/// 4 — bridges are the only mint). The field is this module's, so the
+/// only writer is `bridges`, its child; everywhere else an
+/// `Instruction` is read through [`Instruction::view`] and never
+/// built — the FFI lane's hand-made reserve cannot compile.
+#[derive(Debug, Clone)]
+pub struct Instruction(Instr);
+
+impl Instruction {
+    /// The instruction's shape, for matching. Read-only: the one
+    /// write a minted instruction takes is a phi's back edge
+    /// (`bridges::phi_push`).
+    pub fn view(&self) -> &Instr {
+        &self.0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

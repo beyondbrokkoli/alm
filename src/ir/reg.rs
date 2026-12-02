@@ -1,5 +1,12 @@
 //! The IR register vocabulary — mirror ir.rs lines 5-245, verbatim.
-use crate::ir::cell::CellVal;
+//!
+//! 7.4: `TypedReg` moves here from the lowerer — the store family's
+//! value operand is IR vocabulary (law 3) — and `AnyReg::at` is born
+//! with the move bridge (`instr/bridges.rs`): a move's result is its
+//! source's face at the target's id. `AnyReg::into_cell` died with the
+//! store variants it dispatched: the one store reads the register's
+//! repr (`CellTy::of_reg`), never a per-repr variant.
+use crate::shape::Ty;
 use std::marker::PhantomData;
 
 pub type BlockId = usize;
@@ -210,17 +217,35 @@ impl AnyReg {
         }
     }
 
-    pub fn into_cell(self) -> CellVal {
+    /// The same face at another register's id: a move leaves the
+    /// source's repr in the target, so the moved value is the source
+    /// `at` the target.
+    pub fn at(self, id: RegId) -> Self {
         match self {
-            AnyReg::Int(r) => CellVal::Int(r),
-            AnyReg::Float(r) => CellVal::Float(r),
-            AnyReg::Bool(r) => CellVal::Bool(r),
-            AnyReg::Str(r) => CellVal::Ptr(Reg::new(r.id)),
-            AnyReg::Ptr(r) => CellVal::Ptr(r),
-            AnyReg::Byte(r) => CellVal::Byte(r),
-            AnyReg::Any(r) => CellVal::Any(r),
+            AnyReg::Int(_) => AnyReg::Int(Reg::new(id)),
+            AnyReg::Float(_) => AnyReg::Float(Reg::new(id)),
+            AnyReg::Bool(_) => AnyReg::Bool(Reg::new(id)),
+            AnyReg::Str(_) => AnyReg::Str(Reg::new(id)),
+            AnyReg::Ptr(_) => AnyReg::Ptr(Reg::new(id)),
+            AnyReg::Byte(_) => AnyReg::Byte(Reg::new(id)),
+            AnyReg::Any(_) => AnyReg::Any(Reg::new(id)),
         }
     }
+}
+
+/// A register paired with the lattice type the lowerer recorded for
+/// it — the store family's value operand (law 3, `L7_DESIGN.md` §4):
+/// the element type rides the value, not the variant. `reg` is the
+/// face the value is stored through — its repr is the cell repr the
+/// dump's `elem` clause prints; `ty` is the lattice name the store's
+/// face decision reads. The two agree by the repr law, checked at the
+/// store's mint; the dump never derives its `elem` clause from `ty`
+/// (a Row's `Tbl` inner, a Handle's `Str` vs `Closure`, are not
+/// recoverable spellings — law 8).
+#[derive(Debug, Clone)]
+pub struct TypedReg {
+    pub reg: AnyReg,
+    pub ty: Ty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

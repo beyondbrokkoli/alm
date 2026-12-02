@@ -1,11 +1,34 @@
+//! The lowerer's bridges — mirror `src/lowerer/bridges.rs` @ 87aca4c,
+//! re-seated at 7.4 (law 4). Two halves, one layer to the impl files:
+//!
+//! - **The mints** are not here. They are `crate::ir::bridges`, the
+//!   only place an `Instruction` is built, re-exported below so every
+//!   `impl_*.rs` spells `bridges::load_int(…)` for the whole bridge
+//!   layer. This file calls them `mint::` to keep the two halves
+//!   legible side by side.
+//! - **The stateful helpers** stay, as mirror wrote them: the `*_of`
+//!   narrowings and the operand pairings are verbatim; the emitting
+//!   half (`num3`, `table_get`, the stores, the reserve) now hands its
+//!   registers to a mint instead of writing an instruction — and keeps
+//!   the emission order exactly (law 2).
+//!
+//! The one store (law 3) is minted in `table_set` and `table_set_fast`
+//! alone: the value's register is checked against the table's elem
+//! under the repr law, `StoreAttrs::of` decides the ownership face by
+//! the elem face, and the nine callers keep their calls.
+
 use super::{IrLowerer, LowerError};
 
+use crate::ir::bridges as mint;
 use crate::ir::{
-    Any, AnyReg, BlockId, Bool, Byte, CellRepr, CellSet, CellSetFast, CellTy, CellVal, CmpRegs,
-    CmpRepr, Float, Instruction, Int, MoveRegs, NumRegs, NumRegsRhs, NumRepr, PackRegs, PhiRegs,
-    PhiRepr, Ptr, Reg, RegKind, TableKey, Terminator,
+    Any, AnyReg, Bool, Byte, CellRepr, CellTy, CmpRepr, Float, Instruction, Int, NumRepr, Ptr, Reg,
+    StoreAttrs, TableKey, Terminator, TypedReg,
 };
-use crate::shape::Ty;
+use crate::shape::{LayoutVerdict, Ty};
+
+/// The mints, under the bridge layer's own name: the impl files write
+/// `bridges::<mint>` and never meet a payload enum or an `Instr`.
+pub(super) use crate::ir::bridges::*;
 pub(super) fn int_of(r: AnyReg) -> Result<Reg<Int>, LowerError> {
     match r {
         AnyReg::Int(x) => Ok(x),
@@ -127,53 +150,17 @@ pub(super) fn ord_pair(l: AnyReg, r: AnyReg) -> Result<OrdPair, LowerError> {
     }
 }
 
-pub(super) fn phi_of(
-    kind: RegKind,
-    target: crate::ir::RegId,
-    arms: Vec<(BlockId, AnyReg)>,
-) -> Result<PhiRegs, LowerError> {
-    fn narrow<K: PhiRepr>(
-        target: crate::ir::RegId,
-        arms: Vec<(BlockId, AnyReg)>,
-    ) -> Result<PhiRegs, LowerError> {
-        let mut typed = Vec::with_capacity(arms.len());
-        for (block, reg) in arms {
-            let reg = K::of(reg).ok_or_else(|| repr_mismatch("a join phi input position"))?;
-            typed.push((block, reg));
-        }
-        Ok(K::phi(Reg::new(target), typed))
-    }
-    match kind {
-        RegKind::Int => narrow::<Int>(target, arms),
-        RegKind::Float => narrow::<Float>(target, arms),
-        RegKind::Bool => narrow::<Bool>(target, arms),
-        RegKind::Ptr => narrow::<Ptr>(target, arms),
-        RegKind::Any => narrow::<crate::ir::Any>(target, arms),
-    }
-}
+/// A numeric bridge as `num3` passes it: two same-repr operands into
+/// a target of that repr.
+type ArithOp<N> = fn(Reg<N>, Reg<N>, Reg<N>) -> Instruction;
 
-pub(super) fn phi_push(phi: &mut PhiRegs, block: BlockId, reg: AnyReg) -> Result<(), LowerError> {
-    let mismatch = || repr_mismatch("a join phi input position");
-    match phi {
-        PhiRegs::Int { args, .. } => {
-            args.push((block, <Int as PhiRepr>::of(reg).ok_or_else(mismatch)?))
-        }
-        PhiRegs::Float { args, .. } => {
-            args.push((block, <Float as PhiRepr>::of(reg).ok_or_else(mismatch)?))
-        }
-        PhiRegs::Bool { args, .. } => {
-            args.push((block, <Bool as PhiRepr>::of(reg).ok_or_else(mismatch)?))
-        }
-        PhiRegs::Ptr { args, .. } => {
-            args.push((block, <Ptr as PhiRepr>::of(reg).ok_or_else(mismatch)?))
-        }
-        PhiRegs::Any { args, .. } => args.push((
-            block,
-            <crate::ir::Any as PhiRepr>::of(reg).ok_or_else(mismatch)?,
-        )),
-    }
-    Ok(())
-}
+/// A numeric bridge as `num3r` passes it: the same, plus the divisor's
+/// constant when the walk proved one.
+type ArithRhsOp<N> = fn(Reg<N>, Reg<N>, Reg<N>, Option<i64>) -> Instruction;
+
+/// A comparison bridge as `cmp3` passes it: two same-repr operands
+/// into a Bool.
+type CmpOp<T> = fn(Reg<Bool>, Reg<T>, Reg<T>) -> Instruction;
 
 impl IrLowerer<'_> {
     pub(super) fn pack_any(&mut self, v: AnyReg) -> Result<AnyReg, LowerError> {
@@ -181,114 +168,48 @@ impl IrLowerer<'_> {
             return Ok(v);
         }
         let target = self.next_reg();
-        let source = match v {
-            AnyReg::Int(r) => PackRegs::Int(r),
-            AnyReg::Float(r) => PackRegs::Float(r),
-            AnyReg::Bool(r) => PackRegs::Bool(r),
-            AnyReg::Str(r) => PackRegs::Str(r),
-            AnyReg::Ptr(_) | AnyReg::Byte(_) => {
-                panic!(
-                    "a dynamic cell holds scalars — a table value cannot \
-                     be packed into one"
-                );
-            }
-            AnyReg::Any(_) => unreachable!("the early return handled the Any repr"),
-        };
-        self.emit(Instruction::AnyPack {
-            target: Reg::new(target),
-            source,
-        });
+        self.emit(mint::any_pack(Reg::new(target), v));
         Ok(AnyReg::Any(Reg::new(target)))
     }
 
     pub(super) fn num3<N: NumRepr>(
         &mut self,
-        ctor: fn(NumRegs) -> Instruction,
+        op: ArithOp<N>,
         target: crate::ir::RegId,
         l: Reg<N>,
         r: Reg<N>,
     ) {
-        self.emit(ctor(N::num3(Reg::new(target), l, r)));
+        self.emit(op(Reg::new(target), l, r));
     }
 
     pub(super) fn num3r<N: NumRepr>(
         &mut self,
-        ctor: fn(NumRegsRhs) -> Instruction,
+        op: ArithRhsOp<N>,
         target: crate::ir::RegId,
         l: Reg<N>,
         r: Reg<N>,
         rhs_const: Option<i64>,
     ) {
-        self.emit(ctor(N::num3r(Reg::new(target), l, r, rhs_const)));
+        self.emit(op(Reg::new(target), l, r, rhs_const));
     }
 
     pub(super) fn neg1<N: NumRepr>(&mut self, target: crate::ir::RegId, source: Reg<N>) {
-        self.emit(Instruction::Neg(N::num2(Reg::new(target), source)));
+        self.emit(mint::neg(Reg::new(target), source));
     }
 
     pub(super) fn cmp3<T: CmpRepr>(
         &mut self,
-        ctor: fn(CmpRegs) -> Instruction,
+        op: CmpOp<T>,
         target: crate::ir::RegId,
         l: Reg<T>,
         r: Reg<T>,
     ) {
-        self.emit(ctor(T::cmp(Reg::new(target), l, r)));
+        self.emit(op(Reg::new(target), l, r));
     }
 
     pub(super) fn emit_move_into(&mut self, target: crate::ir::RegId, source: AnyReg) -> AnyReg {
-        let t = target;
-        match source {
-            AnyReg::Int(s) => {
-                self.emit(Instruction::Move(MoveRegs::Int {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Int(Reg::new(t))
-            }
-            AnyReg::Float(s) => {
-                self.emit(Instruction::Move(MoveRegs::Float {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Float(Reg::new(t))
-            }
-            AnyReg::Bool(s) => {
-                self.emit(Instruction::Move(MoveRegs::Bool {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Bool(Reg::new(t))
-            }
-            AnyReg::Str(s) => {
-                self.emit(Instruction::Move(MoveRegs::Str {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Str(Reg::new(t))
-            }
-            AnyReg::Ptr(s) => {
-                self.emit(Instruction::Move(MoveRegs::Ptr {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Ptr(Reg::new(t))
-            }
-            AnyReg::Byte(s) => {
-                self.emit(Instruction::Move(MoveRegs::Byte {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Byte(Reg::new(t))
-            }
-            AnyReg::Any(s) => {
-                self.emit(Instruction::Move(MoveRegs::Any {
-                    target: Reg::new(t),
-                    source: s,
-                }));
-                AnyReg::Any(Reg::new(t))
-            }
-        }
+        self.emit(mint::r#move(target, source));
+        source.at(target)
     }
 
     pub(super) fn table_get(
@@ -315,11 +236,7 @@ impl IrLowerer<'_> {
         table: Reg<Ptr>,
         index: TableKey,
     ) -> AnyReg {
-        self.emit(Instruction::TableGet(E::get(
-            Reg::new(target),
-            table,
-            index,
-        )));
+        self.emit(mint::table_get::<E>(Reg::new(target), table, index));
         E::any(Reg::new(target))
     }
 
@@ -334,15 +251,16 @@ impl IrLowerer<'_> {
         offset: Option<Reg<Int>>,
     ) {
         match offset {
-            Some(offset) => self.emit(Instruction::TableReserveWidened {
-                table,
-                bound,
-                offset,
-            }),
-            None => self.emit(Instruction::TableReserve { table, bound }),
+            Some(offset) => self.emit(mint::table_reserve_widened(table, bound, offset)),
+            None => self.emit(mint::table_reserve(table, bound)),
         }
     }
 
+    /// The one store, checked lane (law 3): the store family's one
+    /// mint for its callers. The value is checked against the table's
+    /// elem under the repr law, the attrs carry the ownership face the
+    /// elem face decides, and the bridge mints. No site moves when a
+    /// new attribute arrives — it is a field in `StoreAttrs`.
     pub(super) fn table_set(
         &mut self,
         table: Reg<Ptr>,
@@ -350,117 +268,30 @@ impl IrLowerer<'_> {
         value: AnyReg,
         elem: &Ty,
     ) -> Result<(), LowerError> {
-        match value.into_cell() {
-            CellVal::Int(v) => self.set(table, index, v, elem),
-            CellVal::Float(v) => self.set(table, index, v, elem),
-            CellVal::Bool(v) => self.set(table, index, v, elem),
-            CellVal::Ptr(v) => self.set(table, index, v, elem),
-            CellVal::Byte(v) => self.set(table, index, v, elem),
-            CellVal::Any(v) => self.set(table, index, v, elem),
-        }
+        let value = store_value(value, elem);
+        let attrs = StoreAttrs::of(&value);
+        self.emit(mint::table_set(table, index, value, attrs));
+        Ok(())
     }
 
+    /// The one store, admitted-key lane. The same face law as
+    /// `table_set`; `layout` is the walk's verdict and the
+    /// continuation block is numbered here, before the mint, and
+    /// becomes the current block after it (law 2's block order).
     pub(super) fn table_set_fast(
         &mut self,
         table: Reg<Ptr>,
         index: Reg<Int>,
         value: AnyReg,
         elem: &Ty,
-        layout: crate::shape::LayoutVerdict,
+        layout: LayoutVerdict,
     ) -> Result<(), LowerError> {
-        match value.into_cell() {
-            CellVal::Int(v) => self.set_fast(table, index, v, elem, layout),
-            CellVal::Float(v) => self.set_fast(table, index, v, elem, layout),
-            CellVal::Bool(v) => self.set_fast(table, index, v, elem, layout),
-            CellVal::Ptr(v) => self.set_fast(table, index, v, elem, layout),
-            CellVal::Byte(v) => self.set_fast(table, index, v, elem, layout),
-            CellVal::Any(v) => self.set_fast(table, index, v, elem, layout),
-        }
-    }
-
-    fn set<E: CellRepr>(
-        &mut self,
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<E>,
-        elem: &Ty,
-    ) -> Result<(), LowerError> {
-        if CellTy::of(elem) != E::TAG {
-            panic!(
-                "a stored value's repr disagrees with the table's \
-                 element type — the bridge faces agree with the \
-                 recorded elem by construction"
-            );
-        }
-        let set = match E::TAG {
-            // The Ptr repr carries three faces: a row the destination
-            // owns, and pooled handles (interned strings, closure envs)
-            // it never owns. The mint names the face so the refuse path
-            // trusts the variant, never the destination's header bit
-            // (env tables set that bit for borrowed closure faces).
-            CellTy::Ptr => {
-                let value = Reg::new(value.id);
-                if matches!(elem, Ty::Tbl(_)) {
-                    CellSet::Row {
-                        table,
-                        index,
-                        value,
-                    }
-                } else {
-                    CellSet::Handle {
-                        table,
-                        index,
-                        value,
-                    }
-                }
-            }
-            _ => E::set(table, index, value),
-        };
-        self.emit(Instruction::TableSet(set));
-        Ok(())
-    }
-
-    fn set_fast<E: CellRepr>(
-        &mut self,
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<E>,
-        elem: &Ty,
-        layout: crate::shape::LayoutVerdict,
-    ) -> Result<(), LowerError> {
-        if CellTy::of(elem) != E::TAG {
-            panic!(
-                "a stored value's repr disagrees with the table's \
-                 element type — the bridge faces agree with the \
-                 recorded elem by construction"
-            );
-        }
+        let value = store_value(value, elem);
+        let attrs = StoreAttrs::of(&value);
         let cont = self.new_block();
-        let set_fast = match E::TAG {
-            // The same face law as `set`, on the admitted-key lane.
-            CellTy::Ptr => {
-                let value = Reg::new(value.id);
-                if matches!(elem, Ty::Tbl(_)) {
-                    CellSetFast::Row {
-                        table,
-                        index,
-                        value,
-                        layout,
-                        cont,
-                    }
-                } else {
-                    CellSetFast::Handle {
-                        table,
-                        index,
-                        value,
-                        layout,
-                        cont,
-                    }
-                }
-            }
-            _ => E::set_fast(table, index, value, layout, cont),
-        };
-        self.emit(Instruction::TableSetFast(set_fast));
+        self.emit(mint::table_set_fast(
+            table, index, value, attrs, layout, cont,
+        ));
         self.terminate(Terminator::Jump(cont));
         self.current_block = cont;
         Ok(())
@@ -474,13 +305,28 @@ impl IrLowerer<'_> {
         if matches!(ty, Ty::Int) {
             let source = int_of(reg)?;
             let target = self.next_reg();
-            self.emit(Instruction::Sitofp {
-                target: Reg::new(target),
-                source,
-            });
+            self.emit(mint::sitofp(Reg::new(target), source));
             Ok(Reg::new(target))
         } else {
             float_of(reg)
         }
+    }
+}
+
+/// The store family's value under the repr law: the register's face
+/// is the cell repr the table's elem stores through. The `Str` face
+/// is the `Ptr` repr, so a string register stores into a `Ty::Str`
+/// lane exactly as a pointer does; everything else is its own repr.
+fn store_value(value: AnyReg, elem: &Ty) -> TypedReg {
+    if CellTy::of_reg(value) != CellTy::of(elem) {
+        panic!(
+            "a stored value's repr disagrees with the table's \\
+             element type — the bridge faces agree with the \\
+             recorded elem by construction"
+        );
+    }
+    TypedReg {
+        reg: value,
+        ty: elem.clone(),
     }
 }

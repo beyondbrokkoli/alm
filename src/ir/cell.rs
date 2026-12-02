@@ -1,6 +1,14 @@
 //! The IR cell families — mirror ir.rs lines 247-1026, verbatim.
+//!
+//! 7.4 (law 3, the one store): `CellSet`'s seven variants and
+//! `CellSetFast`'s seven are gone — `Instr::TableSet { table, key,
+//! value: TypedReg, attrs }` and its fast twin carry the element type
+//! on the value, and what is orthogonal to the store's shape lives in
+//! `StoreAttrs`. `CellVal` and `CellRepr`'s store half went with them.
+//! `CellGet`'s six variants stay: P1 is the store family only.
 use super::reg::{
     Any, AnyReg, BlockId, Bool, Byte, Float, Int, Ptr, Reg, RegId, RegKind, Repr, Str, StrKey,
+    TypedReg,
 };
 use crate::shape::Ty;
 
@@ -15,16 +23,6 @@ pub fn repr_of(ty: &Ty) -> RegKind {
         Ty::Closure(_) => RegKind::Ptr,
         Ty::Pending | Ty::Conflict => unreachable!("flow state never rides the artifact path"),
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum CellVal {
-    Int(Reg<Int>),
-    Float(Reg<Float>),
-    Bool(Reg<Bool>),
-    Ptr(Reg<Ptr>),
-    Byte(Reg<Byte>),
-    Any(Reg<Any>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -58,6 +56,95 @@ impl CellTy {
             Ty::Pending | Ty::Conflict => unreachable!("flow state never rides the artifact path"),
         }
     }
+
+    /// The cell repr a register's face stores through — the Str face
+    /// is the Ptr repr, the Byte face its own. This, never the lattice
+    /// `Ty`'s name, is where a store's `elem` clause derives (law 8).
+    pub fn of_reg(reg: AnyReg) -> Self {
+        match reg {
+            AnyReg::Int(_) => CellTy::Int,
+            AnyReg::Float(_) => CellTy::Float,
+            AnyReg::Bool(_) => CellTy::Bool,
+            AnyReg::Str(_) | AnyReg::Ptr(_) => CellTy::Ptr,
+            AnyReg::Byte(_) => CellTy::Byte,
+            AnyReg::Any(_) => CellTy::Any,
+        }
+    }
+
+    /// The repr's name — the dump's `elem` clause for the store and
+    /// the load rows.
+    pub fn name(self) -> &'static str {
+        match self {
+            CellTy::Int => "Int",
+            CellTy::Float => "Float",
+            CellTy::Bool => "Bool",
+            CellTy::Ptr => "Ptr",
+            CellTy::Byte => "Byte",
+            CellTy::Any => "Any",
+        }
+    }
+}
+
+/// The ownership face of a store whose value is a pointer — the one
+/// attribute the store family carries today (law 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreFace {
+    /// An owned row: the elem face is `Tbl`, and the static pass has
+    /// already moved the child into this store's hands. The runtime's
+    /// row symbol reclaims the child when the store is refused (a
+    /// negative key).
+    Row,
+    /// A pooled handle — an interned string or a closure's creation
+    /// env. The destination never owns the cell, so a refused store
+    /// drops it.
+    Handle,
+}
+
+/// What is orthogonal to a store's shape (law 3): the instruction
+/// names its operands, and everything else the store means collects
+/// here. Today that is the ownership face alone, and only for a
+/// pointer-repr value — any other repr has no face, and an absent
+/// attribute prints nothing (law 8). A new attribute is a field here
+/// and one edit in the bridge; no store site moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreAttrs {
+    pub face: Option<StoreFace>,
+}
+
+impl StoreAttrs {
+    /// The attributes of a store of `value`. The face is decided by
+    /// the elem face, never by the destination's header bit (env
+    /// tables set that bit for borrowed closure faces): a table is a
+    /// row the destination owns; a string or a closure a handle it
+    /// never owns.
+    pub fn of(value: &TypedReg) -> Self {
+        let face = match value.reg {
+            AnyReg::Str(_) | AnyReg::Ptr(_) => Some(if matches!(value.ty, Ty::Tbl(_)) {
+                StoreFace::Row
+            } else {
+                StoreFace::Handle
+            }),
+            _ => None,
+        };
+        Self { face }
+    }
+}
+
+/// `TableNew`'s flags byte as the two decisions it encodes (law 6 —
+/// no bare flags): the byte is assembled from these in one bridge
+/// (`instr::bridges::table_new`), never from a literal at a mint site.
+/// Bit 7 says the lanes hold owned tables (`alm_tbl_new` stores it
+/// once; `free_tbl`'s child walk consults it); bit 0 says the table is
+/// born sparse. Bits 1–3 are the elem kind — not the IR's to set; the
+/// backend ORs them in from the elem (`M:rt.rs:255–258` reads all
+/// three fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewFlags {
+    /// Bit 0: the table is born in the sparse (map-backed) mode.
+    pub sparse: bool,
+    /// Bit 7: the lanes hold owned tables, so free's child walk frees
+    /// them exactly once.
+    pub contains_tables: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -139,123 +226,6 @@ pub enum CellGet {
         table: Reg<Ptr>,
         index: TableKey,
     },
-}
-
-#[derive(Debug, Clone)]
-pub enum CellSet {
-    Int {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Int>,
-    },
-    Float {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Float>,
-    },
-    Bool {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Bool>,
-    },
-    /// A store of an owned row: the elem face is `Tbl`, and the static
-    /// pass has already moved the child into this store's hands. The
-    /// runtime's row symbol reclaims the child when the store is
-    /// refused (a negative key).
-    Row {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Ptr>,
-    },
-    /// A store of a pooled handle — an interned string or a closure's
-    /// creation env. The destination never owns the cell, so a refused
-    /// store drops it.
-    Handle {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Ptr>,
-    },
-    Byte {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Byte>,
-    },
-    Any {
-        table: Reg<Ptr>,
-        index: TableKey,
-        value: Reg<Any>,
-    },
-}
-
-#[derive(Debug, Clone)]
-pub enum CellSetFast {
-    Int {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Int>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-    Float {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Float>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-    Bool {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Bool>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-    /// The fast twin of `CellSet::Row`: an owned-row store whose key
-    /// the admission gate proved lands at or after zero.
-    Row {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Ptr>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-    /// The fast twin of `CellSet::Handle`: a pooled handle the
-    /// destination never owns.
-    Handle {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Ptr>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-    Byte {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Byte>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-    Any {
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Any>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    },
-}
-
-impl CellSetFast {
-    pub fn cont(&self) -> BlockId {
-        match self {
-            CellSetFast::Int { cont, .. }
-            | CellSetFast::Float { cont, .. }
-            | CellSetFast::Bool { cont, .. }
-            | CellSetFast::Row { cont, .. }
-            | CellSetFast::Handle { cont, .. }
-            | CellSetFast::Byte { cont, .. }
-            | CellSetFast::Any { cont, .. } => *cont,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -446,21 +416,15 @@ impl NumRepr for Float {
     }
 }
 
+/// The load family's typed face: a `Reg<E>` names the `CellGet`
+/// variant a checked load through it mints (`instr::bridges::table_get`).
+/// The store half died with the store variants at 7.4 — the one store
+/// takes a `TypedReg` and reads the register's repr.
 pub trait CellRepr: Repr {
-    const TAG: CellTy;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet;
-    fn set(table: Reg<Ptr>, index: TableKey, value: Reg<Self>) -> CellSet;
-    fn set_fast(
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Self>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    ) -> CellSetFast;
 }
 
 impl CellRepr for Int {
-    const TAG: CellTy = CellTy::Int;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet {
         CellGet::Int {
             target,
@@ -468,32 +432,9 @@ impl CellRepr for Int {
             index,
         }
     }
-    fn set(table: Reg<Ptr>, index: TableKey, value: Reg<Self>) -> CellSet {
-        CellSet::Int {
-            table,
-            index,
-            value,
-        }
-    }
-    fn set_fast(
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Self>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    ) -> CellSetFast {
-        CellSetFast::Int {
-            table,
-            index,
-            value,
-            layout,
-            cont,
-        }
-    }
 }
 
 impl CellRepr for Float {
-    const TAG: CellTy = CellTy::Float;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet {
         CellGet::Float {
             target,
@@ -501,32 +442,9 @@ impl CellRepr for Float {
             index,
         }
     }
-    fn set(table: Reg<Ptr>, index: TableKey, value: Reg<Self>) -> CellSet {
-        CellSet::Float {
-            table,
-            index,
-            value,
-        }
-    }
-    fn set_fast(
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Self>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    ) -> CellSetFast {
-        CellSetFast::Float {
-            table,
-            index,
-            value,
-            layout,
-            cont,
-        }
-    }
 }
 
 impl CellRepr for Bool {
-    const TAG: CellTy = CellTy::Bool;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet {
         CellGet::Bool {
             target,
@@ -534,32 +452,9 @@ impl CellRepr for Bool {
             index,
         }
     }
-    fn set(table: Reg<Ptr>, index: TableKey, value: Reg<Self>) -> CellSet {
-        CellSet::Bool {
-            table,
-            index,
-            value,
-        }
-    }
-    fn set_fast(
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Self>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    ) -> CellSetFast {
-        CellSetFast::Bool {
-            table,
-            index,
-            value,
-            layout,
-            cont,
-        }
-    }
 }
 
 impl CellRepr for Ptr {
-    const TAG: CellTy = CellTy::Ptr;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet {
         CellGet::Ptr {
             target,
@@ -567,30 +462,9 @@ impl CellRepr for Ptr {
             index,
         }
     }
-    fn set(_table: Reg<Ptr>, _index: TableKey, _value: Reg<Self>) -> CellSet {
-        unreachable!(
-            "a Ptr store's ownership face is named at the mint — \
-             bridges::set splits the repr into Row and Handle by the \
-             elem face"
-        )
-    }
-    fn set_fast(
-        _table: Reg<Ptr>,
-        _index: Reg<Int>,
-        _value: Reg<Self>,
-        _layout: crate::shape::LayoutVerdict,
-        _cont: BlockId,
-    ) -> CellSetFast {
-        unreachable!(
-            "a Ptr fast store's ownership face is named at the mint — \
-             bridges::set_fast splits the repr into Row and Handle by \
-             the elem face"
-        )
-    }
 }
 
 impl CellRepr for Byte {
-    const TAG: CellTy = CellTy::Byte;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet {
         CellGet::Byte {
             target,
@@ -598,59 +472,14 @@ impl CellRepr for Byte {
             index,
         }
     }
-    fn set(table: Reg<Ptr>, index: TableKey, value: Reg<Self>) -> CellSet {
-        CellSet::Byte {
-            table,
-            index,
-            value,
-        }
-    }
-    fn set_fast(
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Self>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    ) -> CellSetFast {
-        CellSetFast::Byte {
-            table,
-            index,
-            value,
-            layout,
-            cont,
-        }
-    }
 }
 
 impl CellRepr for Any {
-    const TAG: CellTy = CellTy::Any;
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet {
         CellGet::Any {
             target,
             table,
             index,
-        }
-    }
-    fn set(table: Reg<Ptr>, index: TableKey, value: Reg<Self>) -> CellSet {
-        CellSet::Any {
-            table,
-            index,
-            value,
-        }
-    }
-    fn set_fast(
-        table: Reg<Ptr>,
-        index: Reg<Int>,
-        value: Reg<Self>,
-        layout: crate::shape::LayoutVerdict,
-        cont: BlockId,
-    ) -> CellSetFast {
-        CellSetFast::Any {
-            table,
-            index,
-            value,
-            layout,
-            cont,
         }
     }
 }

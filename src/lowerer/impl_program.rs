@@ -3,9 +3,7 @@ use super::*;
 impl<'a> IrLowerer<'a> {
     pub fn lower_program(&mut self, stmts: &[Stmt]) -> IrProgram {
         let args_reg = self.next_reg();
-        self.emit(Instruction::BindArgs {
-            target: Reg::new(args_reg),
-        });
+        self.emit(bridges::bind_args(Reg::new(args_reg)));
         self.push_dbg_bind("arg", AnyReg::Ptr(Reg::new(args_reg)), Some(1));
         self.scopes[0].insert(
             "arg".to_string(),
@@ -52,36 +50,23 @@ impl<'a> IrLowerer<'a> {
         let r = self.next_reg();
         match kind {
             RegKind::Int => {
-                self.emit(Instruction::LoadInt {
-                    target: Reg::new(r),
-                    val: 0,
-                });
+                self.emit(bridges::load_int(Reg::new(r), 0));
                 AnyReg::Int(Reg::new(r))
             }
             RegKind::Float => {
-                self.emit(Instruction::LoadFloat {
-                    target: Reg::new(r),
-                    val: 0.0,
-                });
+                self.emit(bridges::load_float(Reg::new(r), 0.0));
                 AnyReg::Float(Reg::new(r))
             }
             RegKind::Bool => {
-                self.emit(Instruction::LoadBool {
-                    target: Reg::new(r),
-                    val: false,
-                });
+                self.emit(bridges::load_bool(Reg::new(r), false));
                 AnyReg::Bool(Reg::new(r))
             }
             RegKind::Ptr => {
-                self.emit(Instruction::LoadNull {
-                    target: Reg::new(r),
-                });
+                self.emit(bridges::load_null(Reg::new(r)));
                 AnyReg::Ptr(Reg::new(r))
             }
             RegKind::Any => {
-                self.emit(Instruction::LoadAnyZero {
-                    target: Reg::new(r),
-                });
+                self.emit(bridges::load_any_zero(Reg::new(r)));
                 AnyReg::Any(Reg::new(r))
             }
         }
@@ -115,9 +100,7 @@ impl<'a> IrLowerer<'a> {
         if self.blocks[self.current_block].terminator.is_none() {
             let fallthrough = if boundary {
                 let r = self.next_reg();
-                self.emit(Instruction::LoadNull {
-                    target: Reg::new(r),
-                });
+                self.emit(bridges::load_null(Reg::new(r)));
                 AnyReg::Ptr(Reg::new(r))
             } else {
                 match ret_ty {
@@ -129,9 +112,8 @@ impl<'a> IrLowerer<'a> {
             args.push((self.current_block, fallthrough));
         }
         let phi_reg = self.next_reg();
-        let phi = phi_of(kind, phi_reg, args)?;
         self.current_block = exit;
-        self.emit(Instruction::Phi(phi));
+        self.emit(bridges::phi(kind, phi_reg, args));
         if boundary {
             self.terminate(Terminator::Return(Reg::new(phi_reg)));
             return Ok(None);

@@ -40,42 +40,27 @@ impl<'a> IrLowerer<'a> {
                     let reg_id = self.next_reg();
                     let reg = match &ty {
                         Ty::Int => {
-                            self.emit(Instruction::LoadInt {
-                                target: Reg::new(reg_id),
-                                val: 0,
-                            });
+                            self.emit(bridges::load_int(Reg::new(reg_id), 0));
                             AnyReg::Int(Reg::new(reg_id))
                         }
                         Ty::Flt => {
-                            self.emit(Instruction::LoadFloat {
-                                target: Reg::new(reg_id),
-                                val: 0.0,
-                            });
+                            self.emit(bridges::load_float(Reg::new(reg_id), 0.0));
                             AnyReg::Float(Reg::new(reg_id))
                         }
                         Ty::Bool => {
-                            self.emit(Instruction::LoadBool {
-                                target: Reg::new(reg_id),
-                                val: false,
-                            });
+                            self.emit(bridges::load_bool(Reg::new(reg_id), false));
                             AnyReg::Bool(Reg::new(reg_id))
                         }
                         Ty::Tbl(_) | Ty::Unknown(_) | Ty::Str | Ty::Closure(_) => {
-                            self.emit(Instruction::LoadNull {
-                                target: Reg::new(reg_id),
-                            });
+                            self.emit(bridges::load_null(Reg::new(reg_id)));
                             AnyReg::Ptr(Reg::new(reg_id))
                         }
                         Ty::Ffi | Ty::FfiLib | Ty::Async => {
-                            self.emit(Instruction::LoadNull {
-                                target: Reg::new(reg_id),
-                            });
+                            self.emit(bridges::load_null(Reg::new(reg_id)));
                             AnyReg::Ptr(Reg::new(reg_id))
                         }
                         Ty::Any => {
-                            self.emit(Instruction::LoadAnyZero {
-                                target: Reg::new(reg_id),
-                            });
+                            self.emit(bridges::load_any_zero(Reg::new(reg_id)));
                             AnyReg::Any(Reg::new(reg_id))
                         }
                         Ty::Pending | Ty::Conflict => {
@@ -101,12 +86,9 @@ impl<'a> IrLowerer<'a> {
                             continue;
                         }
                         if keep_regs.is_empty() {
-                            self.emit(Instruction::TableFree { table });
+                            self.emit(bridges::table_free(table));
                         } else {
-                            self.emit(Instruction::TableFreeExcept {
-                                table,
-                                keeps: keep_regs,
-                            });
+                            self.emit(bridges::table_free_except(table, keep_regs));
                         }
                     }
                 }
@@ -147,12 +129,9 @@ impl<'a> IrLowerer<'a> {
                             .unwrap_or_default();
                         if keep_regs.iter().any(|k| k.id == table.id) {
                         } else if keep_regs.is_empty() {
-                            self.emit(Instruction::TableFree { table });
+                            self.emit(bridges::table_free(table));
                         } else {
-                            self.emit(Instruction::TableFreeExcept {
-                                table,
-                                keeps: keep_regs,
-                            });
+                            self.emit(bridges::table_free_except(table, keep_regs));
                         }
                     }
                     if let Some(arms) = self.shape.arm_free_sites.get(&stmt.id()) {
@@ -161,9 +140,7 @@ impl<'a> IrLowerer<'a> {
                         }
                     }
                     let null_reg = self.next_reg();
-                    self.emit(Instruction::LoadNull {
-                        target: Reg::new(null_reg),
-                    });
+                    self.emit(bridges::load_null(Reg::new(null_reg)));
                     self.update_var(
                         name,
                         AnyReg::Ptr(Reg::new(null_reg)),
@@ -193,12 +170,9 @@ impl<'a> IrLowerer<'a> {
                             continue;
                         }
                         if keep_regs.is_empty() {
-                            self.emit(Instruction::TableFree { table });
+                            self.emit(bridges::table_free(table));
                         } else {
-                            self.emit(Instruction::TableFreeExcept {
-                                table,
-                                keeps: keep_regs,
-                            });
+                            self.emit(bridges::table_free_except(table, keep_regs));
                         }
                     }
                 }
@@ -370,10 +344,7 @@ impl<'a> IrLowerer<'a> {
                     reserve_bound_reg = Some(b_reg);
                     if let Some(off) = plan.key_offset.filter(|off| *off != 0) {
                         let k_reg = self.next_reg();
-                        self.emit(Instruction::LoadInt {
-                            target: Reg::new(k_reg),
-                            val: off,
-                        });
+                        self.emit(bridges::load_int(Reg::new(k_reg), off));
                         reserve_offset_reg = Some(Reg::new(k_reg));
                     }
                     for name in &plan.pre_header {
@@ -396,12 +367,11 @@ impl<'a> IrLowerer<'a> {
 
                 for (var, pre_loop_local) in phi_order {
                     let phi_reg = self.next_reg();
-                    let phi = phi_of(
+                    self.emit(bridges::phi(
                         repr_of(&pre_loop_local.ty),
                         phi_reg,
                         vec![(pre_header, pre_loop_local.reg)],
-                    )?;
-                    self.emit(Instruction::Phi(phi));
+                    ));
                     self.update_var(
                         &var,
                         repr_of(&pre_loop_local.ty).reg(phi_reg),
@@ -414,7 +384,7 @@ impl<'a> IrLowerer<'a> {
                 let cond_reg = if let (Some((guard, _)), Some(b_reg)) = (&plan, conv_bound_reg) {
                     let g_reg = int_of(self.read_var(guard)?.reg)?;
                     let c_reg = self.next_reg();
-                    self.cmp3(Instruction::Less, c_reg, g_reg, b_reg);
+                    self.cmp3(bridges::less, c_reg, g_reg, b_reg);
                     Reg::new(c_reg)
                 } else {
                     let r = bool_of(self.lower_expr(condition, None)?.reg)?;
@@ -470,11 +440,10 @@ impl<'a> IrLowerer<'a> {
 
                 for (var, phi_reg, _) in &phis {
                     let back_edge_local = self.read_var(var)?;
+                    // The one write a minted instruction takes: the
+                    // header's phi gains its back edge (law 4).
                     for instr in &mut self.blocks[header_block].instrs {
-                        if let Instruction::Phi(phi) = instr
-                            && phi.target_id() == *phi_reg
-                        {
-                            phi_push(phi, end_of_body, back_edge_local.reg)?;
+                        if bridges::phi_push(instr, *phi_reg, end_of_body, back_edge_local.reg) {
                             break;
                         }
                     }
@@ -501,8 +470,7 @@ impl<'a> IrLowerer<'a> {
                             layout = layout.join(snap[i].layout);
                         }
                         let exit_phi = self.next_reg();
-                        let phi = phi_of(repr, exit_phi, args)?;
-                        self.emit(Instruction::Phi(phi));
+                        self.emit(bridges::phi(repr, exit_phi, args));
                         self.update_var(var, repr.reg(exit_phi), local.ty.clone(), layout)?;
                     }
                 }
@@ -520,7 +488,7 @@ impl<'a> IrLowerer<'a> {
                     let TypedReg { reg: r, ty } = self.lower_expr(e, None)?;
                     operands.push((r.id(), ty));
                 }
-                self.emit(Instruction::Print { operands });
+                self.emit(bridges::print(operands));
                 self.emit_stmt_temp_frees(stmt);
             }
             Stmt::Expr { expr, .. } => {
@@ -584,9 +552,7 @@ impl<'a> IrLowerer<'a> {
                     match value {
                         None | Some(Expr::Nil { .. }) => {
                             let r = self.next_reg();
-                            self.emit(Instruction::LoadNull {
-                                target: Reg::new(r),
-                            });
+                            self.emit(bridges::load_null(Reg::new(r)));
                             AnyReg::Ptr(Reg::new(r))
                         }
                         Some(expr) => {
@@ -649,7 +615,7 @@ impl<'a> IrLowerer<'a> {
                         if keeps.iter().any(|k| k.id == table.id) {
                             continue;
                         }
-                        self.emit(Instruction::TableFreeExcept { table, keeps });
+                        self.emit(bridges::table_free_except(table, keeps));
                     }
                     let mut regs: Vec<Reg<Ptr>> = keep_temps
                         .iter()
@@ -658,10 +624,7 @@ impl<'a> IrLowerer<'a> {
                     regs.sort_unstable_by_key(|reg| reg.id);
                     regs.dedup_by_key(|reg| reg.id);
                     for reg in regs.into_iter().rev() {
-                        self.emit(Instruction::TableFreeExcept {
-                            table: reg,
-                            keeps: vec![keep],
-                        });
+                        self.emit(bridges::table_free_except(reg, vec![keep]));
                     }
                 }
                 let frees = self
@@ -753,10 +716,7 @@ impl<'a> IrLowerer<'a> {
                 let mut then_tag: Option<Reg<Bool>> = None;
                 if self.shape.join_tags.contains_key(&stmt.id()) {
                     let r = self.next_reg();
-                    self.emit(Instruction::LoadBool {
-                        target: Reg::new(r),
-                        val: true,
-                    });
+                    self.emit(bridges::load_bool(Reg::new(r), true));
                     then_tag = Some(Reg::new(r));
                 }
                 self.terminate(Terminator::Jump(join_block));
@@ -780,10 +740,7 @@ impl<'a> IrLowerer<'a> {
                 let mut else_tag: Option<Reg<Bool>> = None;
                 if self.shape.join_tags.contains_key(&stmt.id()) {
                     let r = self.next_reg();
-                    self.emit(Instruction::LoadBool {
-                        target: Reg::new(r),
-                        val: false,
-                    });
+                    self.emit(bridges::load_bool(Reg::new(r), false));
                     else_tag = Some(Reg::new(r));
                 }
                 self.terminate(Terminator::Jump(join_block));
@@ -791,12 +748,11 @@ impl<'a> IrLowerer<'a> {
                 self.current_block = join_block;
                 if let (Some(t), Some(e)) = (then_tag, else_tag) {
                     let tag_reg = self.next_reg();
-                    let phi = phi_of(
+                    self.emit(bridges::phi(
                         RegKind::Bool,
                         tag_reg,
                         vec![(then_end, AnyReg::Bool(t)), (else_end, AnyReg::Bool(e))],
-                    )?;
-                    self.emit(Instruction::Phi(phi));
+                    ));
                     self.if_tag_regs.insert(stmt.id(), Reg::new(tag_reg));
                 }
                 for (i, (name, _)) in phi_order.iter().enumerate() {
@@ -804,12 +760,11 @@ impl<'a> IrLowerer<'a> {
                     let ty = join_phi_ty(&then_regs[i].2, &else_regs[i].2);
                     let joined = repr_of(&ty);
                     let layout = then_regs[i].3.join(else_regs[i].3);
-                    let phi = phi_of(
+                    self.emit(bridges::phi(
                         joined,
                         phi_reg,
                         vec![(then_end, then_regs[i].1), (else_end, else_regs[i].1)],
-                    )?;
-                    self.emit(Instruction::Phi(phi));
+                    ));
                     self.update_var(name, joined.reg(phi_reg), ty, layout)?;
                 }
             }

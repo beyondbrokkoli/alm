@@ -54,7 +54,7 @@ impl<'a> IrLowerer<'a> {
             .collect();
         for cell in dead {
             self.binding_cells.remove(&cell.id);
-            self.emit(Instruction::TableFree { table: cell });
+            self.emit(bridges::table_free(cell));
         }
     }
 
@@ -84,9 +84,9 @@ impl<'a> IrLowerer<'a> {
                 }
             }
             if keeps.is_empty() {
-                self.emit(Instruction::TableFree { table: *env });
+                self.emit(bridges::table_free(*env));
             } else {
-                self.emit(Instruction::TableFreeExcept { table: *env, keeps });
+                self.emit(bridges::table_free_except(*env, keeps));
             }
         }
         let orphans: Vec<Reg<Ptr>> = self
@@ -98,7 +98,7 @@ impl<'a> IrLowerer<'a> {
             .map(|(&id, _)| Reg::<Ptr>::new(id))
             .collect();
         for cell in orphans {
-            self.emit(Instruction::TableFree { table: cell });
+            self.emit(bridges::table_free(cell));
         }
     }
 
@@ -148,9 +148,7 @@ impl<'a> IrLowerer<'a> {
                     .any(|h| self.env_regs.iter().any(|e| e.id == h.id))
             });
             if !held_live {
-                self.emit(Instruction::TableFree {
-                    table: Reg::<Ptr>::new(cell_id),
-                });
+                self.emit(bridges::table_free(Reg::<Ptr>::new(cell_id)));
             }
         }
     }
@@ -302,12 +300,9 @@ impl<'a> IrLowerer<'a> {
             return Ok(());
         }
         let c_reg = self.next_reg();
-        self.emit(Instruction::LoadBool {
-            target: Reg::new(c_reg),
-            val: e.nothing_on,
-        });
+        self.emit(bridges::load_bool(Reg::new(c_reg), e.nothing_on));
         let eq_reg = self.next_reg();
-        self.cmp3(Instruction::Eq, eq_reg, tag, Reg::new(c_reg));
+        self.cmp3(bridges::eq, eq_reg, tag, Reg::new(c_reg));
         let nothing_block = self.new_block();
         let free_block = self.new_block();
         let cont = self.new_block();
@@ -318,12 +313,9 @@ impl<'a> IrLowerer<'a> {
         });
         self.current_block = free_block;
         if keep_regs.is_empty() {
-            self.emit(Instruction::TableFree { table });
+            self.emit(bridges::table_free(table));
         } else {
-            self.emit(Instruction::TableFreeExcept {
-                table,
-                keeps: keep_regs,
-            });
+            self.emit(bridges::table_free_except(table, keep_regs));
         }
         self.terminate(Terminator::Jump(cont));
         self.current_block = nothing_block;
@@ -373,13 +365,13 @@ impl<'a> IrLowerer<'a> {
             if keeps.iter().any(|k| k.id == table.id) || !seen.insert(table.id) {
                 continue;
             }
-            self.emit(Instruction::TableFreeExcept { table, keeps });
+            self.emit(bridges::table_free_except(table, keeps));
         }
         for reg in plain.into_iter().rev() {
             if !seen.insert(reg.id) {
                 continue;
             }
-            self.emit(Instruction::TableFree { table: reg });
+            self.emit(bridges::table_free(reg));
         }
         Ok(())
     }
@@ -429,9 +421,9 @@ impl<'a> IrLowerer<'a> {
                 }
             }
             if keeps.is_empty() {
-                self.emit(Instruction::TableFree { table: *env });
+                self.emit(bridges::table_free(*env));
             } else {
-                self.emit(Instruction::TableFreeExcept { table: *env, keeps });
+                self.emit(bridges::table_free_except(*env, keeps));
             }
         }
         // The unheld cells: boxes minted at declares no env ever took
@@ -447,7 +439,7 @@ impl<'a> IrLowerer<'a> {
             .collect();
         for cell in unheld {
             self.binding_cells.remove(&cell.id);
-            self.emit(Instruction::TableFree { table: cell });
+            self.emit(bridges::table_free(cell));
         }
         Ok(())
     }
@@ -481,7 +473,7 @@ impl<'a> IrLowerer<'a> {
         free_regs.sort_unstable_by_key(|reg| reg.id);
         free_regs.dedup_by_key(|reg| reg.id);
         for reg in free_regs.into_iter().rev() {
-            self.emit(Instruction::TableFree { table: reg });
+            self.emit(bridges::table_free(reg));
         }
     }
 
@@ -519,17 +511,13 @@ impl<'a> IrLowerer<'a> {
         let (bind_reg, cell) = if boxed {
             let box_id = self.next_reg();
             let box_reg = Reg::new(box_id);
-            let flags = if matches!(ty, Ty::Tbl(_)) { 0x80 } else { 0 };
-            self.emit(Instruction::TableNew {
-                target: box_reg,
-                elem: ty.clone(),
-                flags,
-            });
+            let flags = NewFlags {
+                sparse: false,
+                contains_tables: matches!(ty, Ty::Tbl(_)),
+            };
+            self.emit(bridges::table_new(box_reg, ty.clone(), flags));
             let idx = self.next_reg();
-            self.emit(Instruction::LoadInt {
-                target: Reg::new(idx),
-                val: 0,
-            });
+            self.emit(bridges::load_int(Reg::new(idx), 0));
             self.table_set(box_reg, TableKey::Int(Reg::new(idx)), reg, &ty)?;
             self.binding_cells.insert(box_id, Vec::new());
             self.scope_cells
@@ -628,10 +616,7 @@ impl<'a> IrLowerer<'a> {
         if let Some(cell) = cell {
             let reg = string_repr(&local_ty, reg);
             let idx = self.next_reg();
-            self.emit(Instruction::LoadInt {
-                target: Reg::new(idx),
-                val: 0,
-            });
+            self.emit(bridges::load_int(Reg::new(idx), 0));
             self.table_set(cell, TableKey::Int(Reg::new(idx)), reg, &local_ty)?;
             let local = self.scopes[depth].get_mut(name).expect("checked above");
             // The cell's elem was fixed at the declare-time mint — the
@@ -707,10 +692,7 @@ impl<'a> IrLowerer<'a> {
     /// as the read's Local.
     fn load_cell_local(&mut self, local: &Local, cell: Reg<Ptr>) -> Local {
         let idx = self.next_reg();
-        self.emit(Instruction::LoadInt {
-            target: Reg::new(idx),
-            val: 0,
-        });
+        self.emit(bridges::load_int(Reg::new(idx), 0));
         let out = self.next_reg();
         let v = self.table_get(out, cell, TableKey::Int(Reg::new(idx)), &local.ty);
         Local {
@@ -777,9 +759,7 @@ impl<'a> IrLowerer<'a> {
             return Ok(());
         }
         let null_reg = self.next_reg();
-        self.emit(Instruction::LoadNull {
-            target: Reg::new(null_reg),
-        });
+        self.emit(bridges::load_null(Reg::new(null_reg)));
         self.update_var(
             src,
             AnyReg::Ptr(Reg::new(null_reg)),

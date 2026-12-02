@@ -11,40 +11,28 @@ impl<'a> IrLowerer<'a> {
 
         match expr {
             Expr::Integer { value: val, .. } => {
-                self.emit(Instruction::LoadInt {
-                    target: Reg::new(reg),
-                    val: *val,
-                });
+                self.emit(bridges::load_int(Reg::new(reg), *val));
                 Ok(TypedReg {
                     reg: AnyReg::Int(Reg::new(reg)),
                     ty: Ty::Int,
                 })
             }
             Expr::Float { value: val, .. } => {
-                self.emit(Instruction::LoadFloat {
-                    target: Reg::new(reg),
-                    val: *val,
-                });
+                self.emit(bridges::load_float(Reg::new(reg), *val));
                 Ok(TypedReg {
                     reg: AnyReg::Float(Reg::new(reg)),
                     ty: Ty::Flt,
                 })
             }
             Expr::Boolean { value: val, .. } => {
-                self.emit(Instruction::LoadBool {
-                    target: Reg::new(reg),
-                    val: *val,
-                });
+                self.emit(bridges::load_bool(Reg::new(reg), *val));
                 Ok(TypedReg {
                     reg: AnyReg::Bool(Reg::new(reg)),
                     ty: Ty::Bool,
                 })
             }
             Expr::String { value: val, .. } => {
-                self.emit(Instruction::LoadString {
-                    target: Reg::new(reg),
-                    val: val.clone(),
-                });
+                self.emit(bridges::load_string(Reg::new(reg), val.clone()));
                 Ok(TypedReg {
                     reg: AnyReg::Str(Reg::new(reg)),
                     ty: Ty::Str,
@@ -54,45 +42,35 @@ impl<'a> IrLowerer<'a> {
                 unreachable!("nil outside a table release")
             }
             Expr::SysAllocCount { .. } => {
-                self.emit(Instruction::SysAllocCount {
-                    target: Reg::new(reg),
-                });
+                self.emit(bridges::sys_alloc_count(Reg::new(reg)));
                 Ok(TypedReg {
                     reg: AnyReg::Int(Reg::new(reg)),
                     ty: Ty::Int,
                 })
             }
             Expr::SysExecCount { .. } => {
-                self.emit(Instruction::SysExecCount {
-                    target: Reg::new(reg),
-                });
+                self.emit(bridges::sys_exec_count(Reg::new(reg)));
                 Ok(TypedReg {
                     reg: AnyReg::Int(Reg::new(reg)),
                     ty: Ty::Int,
                 })
             }
             Expr::FfiModule { .. } => {
-                self.emit(Instruction::LoadNull {
-                    target: Reg::new(reg),
-                });
+                self.emit(bridges::load_null(Reg::new(reg)));
                 Ok(TypedReg {
                     reg: AnyReg::Ptr(Reg::new(reg)),
                     ty: Ty::Ffi,
                 })
             }
             Expr::AsyncModule { .. } => {
-                self.emit(Instruction::LoadNull {
-                    target: Reg::new(reg),
-                });
+                self.emit(bridges::load_null(Reg::new(reg)));
                 Ok(TypedReg {
                     reg: AnyReg::Ptr(Reg::new(reg)),
                     ty: Ty::Async,
                 })
             }
             Expr::Function { .. } => {
-                self.emit(Instruction::LoadNull {
-                    target: Reg::new(reg),
-                });
+                self.emit(bridges::load_null(Reg::new(reg)));
                 Ok(TypedReg {
                     reg: AnyReg::Ptr(Reg::new(reg)),
                     ty: Ty::Unknown(0),
@@ -138,16 +116,16 @@ impl<'a> IrLowerer<'a> {
                         let t_any = self.lower_expr(obj, None)?.reg;
                         let t_reg = ptr_of(t_any)?;
                         let k = self.next_reg();
-                        self.emit(Instruction::StrKeyConst {
-                            target: Reg::new(k),
-                            val: crate::abi::str_key_of_bytes(name.as_bytes()),
-                        });
+                        self.emit(bridges::str_key_const(
+                            Reg::new(k),
+                            crate::abi::str_key_of_bytes(name.as_bytes()),
+                        ));
                         let cell = self.next_reg();
-                        self.emit(Instruction::TableGet(<Ptr as CellRepr>::get(
+                        self.emit(bridges::table_get::<Ptr>(
                             Reg::new(cell),
                             t_reg,
                             TableKey::Str(Reg::new(k)),
-                        )));
+                        ));
                         Some(Reg::new(cell))
                     }
                     // C: only a closure value or a blessed field call
@@ -290,8 +268,8 @@ impl<'a> IrLowerer<'a> {
                     let edge_blocks: Vec<BlockId> = self.blocks[exit]
                         .instrs
                         .iter()
-                        .find_map(|i| match i {
-                            Instruction::Phi(p) => Some(p.arg_blocks().to_vec()),
+                        .find_map(|i| match i.view() {
+                            Instr::Phi(p) => Some(p.arg_blocks().to_vec()),
                             _ => None,
                         })
                         .unwrap_or_default();
@@ -307,15 +285,11 @@ impl<'a> IrLowerer<'a> {
                         let r = self.next_reg();
                         let block = &mut self.blocks[b];
                         block.locs.push(self.cur_loc);
-                        block.instrs.push(Instruction::LoadBool {
-                            target: Reg::new(r),
-                            val: class,
-                        });
+                        block.instrs.push(bridges::load_bool(Reg::new(r), class));
                         tag_args.push((b, AnyReg::Bool(Reg::new(r))));
                     }
                     let tag_reg = self.next_reg();
-                    let phi = phi_of(RegKind::Bool, tag_reg, tag_args)?;
-                    self.emit(Instruction::Phi(phi));
+                    self.emit(bridges::phi(RegKind::Bool, tag_reg, tag_args));
                     self.call_tag_regs.insert(expr.id(), Reg::new(tag_reg));
                 }
                 self.instance_chain.pop();
@@ -374,11 +348,13 @@ impl<'a> IrLowerer<'a> {
                     }
                 }
 
-                let mode_bit = match self.lookup_layout_for(expr)? {
-                    crate::shape::LayoutVerdict::Sparse => 0x01,
-                    _ => 0x00,
+                let flags = NewFlags {
+                    sparse: matches!(
+                        self.lookup_layout_for(expr)?,
+                        crate::shape::LayoutVerdict::Sparse
+                    ),
+                    contains_tables,
                 };
-                let flags = mode_bit | if contains_tables { 0x80 } else { 0x00 };
 
                 let tbl = Reg::<Ptr>::new(reg);
                 let new_elem = if has_closure_fields {
@@ -386,11 +362,7 @@ impl<'a> IrLowerer<'a> {
                 } else {
                     elem.clone()
                 };
-                self.emit(Instruction::TableNew {
-                    target: tbl,
-                    elem: new_elem,
-                    flags,
-                });
+                self.emit(bridges::table_new(tbl, new_elem, flags));
                 if let Some(&site) = self.shape.sites.get(&expr.id()) {
                     self.handles.site_regs.insert(site, (tbl, self.ctrl_depth));
                 }
@@ -398,18 +370,15 @@ impl<'a> IrLowerer<'a> {
                     match key {
                         CtorKey::Const { slot, .. } => {
                             let i_reg = self.next_reg();
-                            self.emit(Instruction::LoadInt {
-                                target: Reg::new(i_reg),
-                                val: *slot,
-                            });
+                            self.emit(bridges::load_int(Reg::new(i_reg), *slot));
                             self.table_set(tbl, TableKey::Int(Reg::new(i_reg)), v_reg, &elem)?;
                         }
                         CtorKey::Str(name) => {
                             let k = self.next_reg();
-                            self.emit(Instruction::StrKeyConst {
-                                target: Reg::new(k),
-                                val: crate::abi::str_key_of_bytes(name.as_bytes()),
-                            });
+                            self.emit(bridges::str_key_const(
+                                Reg::new(k),
+                                crate::abi::str_key_of_bytes(name.as_bytes()),
+                            ));
                             let store_face = match ctor_site
                                 .and_then(|s| self.shape.closure_fields.get(&(s, name.clone())))
                             {
@@ -448,10 +417,10 @@ impl<'a> IrLowerer<'a> {
                 };
                 let TypedReg { reg: t_any, .. } = self.lower_expr(obj, None)?;
                 let k = self.next_reg();
-                self.emit(Instruction::StrKeyConst {
-                    target: Reg::new(k),
-                    val: crate::abi::str_key_of_bytes(name.as_bytes()),
-                });
+                self.emit(bridges::str_key_const(
+                    Reg::new(k),
+                    crate::abi::str_key_of_bytes(name.as_bytes()),
+                ));
                 let target_ty = self.elem_face_of(obj)?;
                 let t_reg = ptr_of(t_any)?;
                 let out = self.table_get(get_reg, t_reg, TableKey::Str(Reg::new(k)), &target_ty);
@@ -518,10 +487,7 @@ impl<'a> IrLowerer<'a> {
 
                 self.current_block = const_block;
                 let c_reg = self.next_reg();
-                self.emit(Instruction::LoadBool {
-                    target: Reg::new(c_reg),
-                    val: short_val,
-                });
+                self.emit(bridges::load_bool(Reg::new(c_reg), short_val));
                 let const_end = const_block;
                 self.terminate(Terminator::Jump(join_block));
 
@@ -531,8 +497,11 @@ impl<'a> IrLowerer<'a> {
                 } else {
                     (const_end, AnyReg::Bool(Reg::new(c_reg)), value_end, v_reg)
                 };
-                let phi = phi_of(RegKind::Bool, reg, vec![(t_end, t_reg), (e_end, e_reg)])?;
-                self.emit(Instruction::Phi(phi));
+                self.emit(bridges::phi(
+                    RegKind::Bool,
+                    reg,
+                    vec![(t_end, t_reg), (e_end, e_reg)],
+                ));
                 Ok(TypedReg {
                     reg: AnyReg::Bool(Reg::new(reg)),
                     ty: Ty::Bool,
@@ -558,10 +527,7 @@ impl<'a> IrLowerer<'a> {
                             (left.as_ref(), right.as_ref())
                         {
                             let joined = format!("{lv}{rv}");
-                            self.emit(Instruction::LoadString {
-                                target: Reg::new(reg),
-                                val: joined,
-                            });
+                            self.emit(bridges::load_string(Reg::new(reg), joined));
                             return Ok(TypedReg {
                                 reg: AnyReg::Str(Reg::new(reg)),
                                 ty: Ty::Str,
@@ -569,61 +535,49 @@ impl<'a> IrLowerer<'a> {
                         }
                         let l = str_lane(l_any)?;
                         let r = str_lane(r_any)?;
-                        self.emit(Instruction::StrConcat {
-                            target: Reg::new(reg),
-                            l,
-                            r,
-                        });
+                        self.emit(bridges::str_concat(Reg::new(reg), l, r));
                         return Ok(TypedReg {
                             reg: AnyReg::Str(Reg::new(reg)),
                             ty: Ty::Str,
                         });
                     }
                     BinOp::Add => match num_pair(l_any, r_any)? {
-                        NumPair::II(a, b) => self.num3(Instruction::Add, reg, a, b),
-                        NumPair::FF(a, b) => self.num3(Instruction::Add, reg, a, b),
+                        NumPair::II(a, b) => self.num3(bridges::add, reg, a, b),
+                        NumPair::FF(a, b) => self.num3(bridges::add, reg, a, b),
                     },
                     BinOp::Sub => match num_pair(l_any, r_any)? {
-                        NumPair::II(a, b) => self.num3(Instruction::Sub, reg, a, b),
-                        NumPair::FF(a, b) => self.num3(Instruction::Sub, reg, a, b),
+                        NumPair::II(a, b) => self.num3(bridges::sub, reg, a, b),
+                        NumPair::FF(a, b) => self.num3(bridges::sub, reg, a, b),
                     },
                     BinOp::Mul => match num_pair(l_any, r_any)? {
-                        NumPair::II(a, b) => self.num3(Instruction::Mul, reg, a, b),
-                        NumPair::FF(a, b) => self.num3(Instruction::Mul, reg, a, b),
+                        NumPair::II(a, b) => self.num3(bridges::mul, reg, a, b),
+                        NumPair::FF(a, b) => self.num3(bridges::mul, reg, a, b),
                     },
                     BinOp::Div => {
                         let l_reg = self.promote_to_float(l_any, &l_ty)?;
                         let r_reg = self.promote_to_float(r_any, &r_ty)?;
-                        self.emit(Instruction::Div {
-                            target: Reg::new(reg),
-                            left: l_reg,
-                            right: r_reg,
-                        });
+                        self.emit(bridges::div(Reg::new(reg), l_reg, r_reg));
                     }
                     BinOp::IntDiv => {
                         let rhs_const = const_of(right);
                         match num_pair(l_any, r_any)? {
-                            NumPair::II(a, b) => {
-                                self.num3r(Instruction::IntDiv, reg, a, b, rhs_const)
-                            }
-                            NumPair::FF(a, b) => {
-                                self.num3r(Instruction::IntDiv, reg, a, b, rhs_const)
-                            }
+                            NumPair::II(a, b) => self.num3r(bridges::int_div, reg, a, b, rhs_const),
+                            NumPair::FF(a, b) => self.num3r(bridges::int_div, reg, a, b, rhs_const),
                         }
                     }
                     BinOp::Mod => {
                         let rhs_const = const_of(right);
                         match num_pair(l_any, r_any)? {
-                            NumPair::II(a, b) => self.num3r(Instruction::Mod, reg, a, b, rhs_const),
-                            NumPair::FF(a, b) => self.num3r(Instruction::Mod, reg, a, b, rhs_const),
+                            NumPair::II(a, b) => self.num3r(bridges::r#mod, reg, a, b, rhs_const),
+                            NumPair::FF(a, b) => self.num3r(bridges::r#mod, reg, a, b, rhs_const),
                         }
                     }
                     BinOp::LessThan => match ord_pair(l_any, r_any)? {
-                        OrdPair::II(a, b) => self.cmp3(Instruction::Less, reg, a, b),
-                        OrdPair::FF(a, b) => self.cmp3(Instruction::Less, reg, a, b),
-                        OrdPair::BB(a, b) => self.cmp3(Instruction::Less, reg, a, b),
-                        OrdPair::SS(a, b) => self.cmp3(Instruction::Less, reg, a, b),
-                        OrdPair::PP(a, b) => self.cmp3(Instruction::Less, reg, a, b),
+                        OrdPair::II(a, b) => self.cmp3(bridges::less, reg, a, b),
+                        OrdPair::FF(a, b) => self.cmp3(bridges::less, reg, a, b),
+                        OrdPair::BB(a, b) => self.cmp3(bridges::less, reg, a, b),
+                        OrdPair::SS(a, b) => self.cmp3(bridges::less, reg, a, b),
+                        OrdPair::PP(a, b) => self.cmp3(bridges::less, reg, a, b),
                         OrdPair::AA(..) => panic!(
                             "an ordering comparison on Any boundary cells — \
                              the checker rejects ordering through the Any \
@@ -631,11 +585,11 @@ impl<'a> IrLowerer<'a> {
                         ),
                     },
                     BinOp::GreaterThan => match ord_pair(l_any, r_any)? {
-                        OrdPair::II(a, b) => self.cmp3(Instruction::Less, reg, b, a),
-                        OrdPair::FF(a, b) => self.cmp3(Instruction::Less, reg, b, a),
-                        OrdPair::BB(a, b) => self.cmp3(Instruction::Less, reg, b, a),
-                        OrdPair::SS(a, b) => self.cmp3(Instruction::Less, reg, b, a),
-                        OrdPair::PP(a, b) => self.cmp3(Instruction::Less, reg, b, a),
+                        OrdPair::II(a, b) => self.cmp3(bridges::less, reg, b, a),
+                        OrdPair::FF(a, b) => self.cmp3(bridges::less, reg, b, a),
+                        OrdPair::BB(a, b) => self.cmp3(bridges::less, reg, b, a),
+                        OrdPair::SS(a, b) => self.cmp3(bridges::less, reg, b, a),
+                        OrdPair::PP(a, b) => self.cmp3(bridges::less, reg, b, a),
                         OrdPair::AA(..) => panic!(
                             "an ordering comparison on Any boundary cells — \
                              the checker rejects ordering through the Any \
@@ -643,11 +597,11 @@ impl<'a> IrLowerer<'a> {
                         ),
                     },
                     BinOp::LessEq => match ord_pair(l_any, r_any)? {
-                        OrdPair::II(a, b) => self.cmp3(Instruction::Leq, reg, a, b),
-                        OrdPair::FF(a, b) => self.cmp3(Instruction::Leq, reg, a, b),
-                        OrdPair::BB(a, b) => self.cmp3(Instruction::Leq, reg, a, b),
-                        OrdPair::SS(a, b) => self.cmp3(Instruction::Leq, reg, a, b),
-                        OrdPair::PP(a, b) => self.cmp3(Instruction::Leq, reg, a, b),
+                        OrdPair::II(a, b) => self.cmp3(bridges::leq, reg, a, b),
+                        OrdPair::FF(a, b) => self.cmp3(bridges::leq, reg, a, b),
+                        OrdPair::BB(a, b) => self.cmp3(bridges::leq, reg, a, b),
+                        OrdPair::SS(a, b) => self.cmp3(bridges::leq, reg, a, b),
+                        OrdPair::PP(a, b) => self.cmp3(bridges::leq, reg, a, b),
                         OrdPair::AA(..) => panic!(
                             "an ordering comparison on Any boundary cells — \
                              the checker rejects ordering through the Any \
@@ -655,11 +609,11 @@ impl<'a> IrLowerer<'a> {
                         ),
                     },
                     BinOp::GreaterEq => match ord_pair(l_any, r_any)? {
-                        OrdPair::II(a, b) => self.cmp3(Instruction::Geq, reg, a, b),
-                        OrdPair::FF(a, b) => self.cmp3(Instruction::Geq, reg, a, b),
-                        OrdPair::BB(a, b) => self.cmp3(Instruction::Geq, reg, a, b),
-                        OrdPair::SS(a, b) => self.cmp3(Instruction::Geq, reg, a, b),
-                        OrdPair::PP(a, b) => self.cmp3(Instruction::Geq, reg, a, b),
+                        OrdPair::II(a, b) => self.cmp3(bridges::geq, reg, a, b),
+                        OrdPair::FF(a, b) => self.cmp3(bridges::geq, reg, a, b),
+                        OrdPair::BB(a, b) => self.cmp3(bridges::geq, reg, a, b),
+                        OrdPair::SS(a, b) => self.cmp3(bridges::geq, reg, a, b),
+                        OrdPair::PP(a, b) => self.cmp3(bridges::geq, reg, a, b),
                         OrdPair::AA(..) => panic!(
                             "an ordering comparison on Any boundary cells — \
                              the checker rejects ordering through the Any \
@@ -667,27 +621,24 @@ impl<'a> IrLowerer<'a> {
                         ),
                     },
                     BinOp::Equal => match ord_pair(l_any, r_any)? {
-                        OrdPair::II(a, b) => self.cmp3(Instruction::Eq, reg, a, b),
-                        OrdPair::FF(a, b) => self.cmp3(Instruction::Eq, reg, a, b),
-                        OrdPair::BB(a, b) => self.cmp3(Instruction::Eq, reg, a, b),
-                        OrdPair::SS(a, b) => self.cmp3(Instruction::Eq, reg, a, b),
-                        OrdPair::PP(a, b) => self.cmp3(Instruction::Eq, reg, a, b),
-                        OrdPair::AA(a, b) => self.cmp3(Instruction::Eq, reg, a, b),
+                        OrdPair::II(a, b) => self.cmp3(bridges::eq, reg, a, b),
+                        OrdPair::FF(a, b) => self.cmp3(bridges::eq, reg, a, b),
+                        OrdPair::BB(a, b) => self.cmp3(bridges::eq, reg, a, b),
+                        OrdPair::SS(a, b) => self.cmp3(bridges::eq, reg, a, b),
+                        OrdPair::PP(a, b) => self.cmp3(bridges::eq, reg, a, b),
+                        OrdPair::AA(a, b) => self.cmp3(bridges::eq, reg, a, b),
                     },
                     BinOp::NotEqual => {
                         let e = self.next_reg();
                         match ord_pair(l_any, r_any)? {
-                            OrdPair::II(a, b) => self.cmp3(Instruction::Eq, e, a, b),
-                            OrdPair::FF(a, b) => self.cmp3(Instruction::Eq, e, a, b),
-                            OrdPair::BB(a, b) => self.cmp3(Instruction::Eq, e, a, b),
-                            OrdPair::SS(a, b) => self.cmp3(Instruction::Eq, e, a, b),
-                            OrdPair::PP(a, b) => self.cmp3(Instruction::Eq, e, a, b),
-                            OrdPair::AA(a, b) => self.cmp3(Instruction::Eq, e, a, b),
+                            OrdPair::II(a, b) => self.cmp3(bridges::eq, e, a, b),
+                            OrdPair::FF(a, b) => self.cmp3(bridges::eq, e, a, b),
+                            OrdPair::BB(a, b) => self.cmp3(bridges::eq, e, a, b),
+                            OrdPair::SS(a, b) => self.cmp3(bridges::eq, e, a, b),
+                            OrdPair::PP(a, b) => self.cmp3(bridges::eq, e, a, b),
+                            OrdPair::AA(a, b) => self.cmp3(bridges::eq, e, a, b),
                         }
-                        self.emit(Instruction::Not {
-                            target: Reg::new(reg),
-                            source: Reg::new(e),
-                        });
+                        self.emit(bridges::not(Reg::new(reg), Reg::new(e)));
                     }
                     BinOp::And | BinOp::Or => unreachable!(),
                 }
@@ -732,10 +683,7 @@ impl<'a> IrLowerer<'a> {
                 }
                 UnOp::Not => {
                     let x_reg = bool_of(self.lower_expr(expr, None)?.reg)?;
-                    self.emit(Instruction::Not {
-                        target: Reg::new(reg),
-                        source: x_reg,
-                    });
+                    self.emit(bridges::not(Reg::new(reg), x_reg));
                     Ok(TypedReg {
                         reg: AnyReg::Bool(Reg::new(reg)),
                         ty: Ty::Bool,
@@ -743,10 +691,7 @@ impl<'a> IrLowerer<'a> {
                 }
                 UnOp::Len => {
                     if let Expr::String { value: s, .. } = expr.as_ref() {
-                        self.emit(Instruction::LoadInt {
-                            target: Reg::new(reg),
-                            val: s.len() as i64,
-                        });
+                        self.emit(bridges::load_int(Reg::new(reg), s.len() as i64));
                         return Ok(TypedReg {
                             reg: AnyReg::Int(Reg::new(reg)),
                             ty: Ty::Int,
@@ -756,10 +701,7 @@ impl<'a> IrLowerer<'a> {
                     match ty {
                         Ty::Str => {
                             let s_reg = str_lane(v)?;
-                            self.emit(Instruction::StrLen {
-                                target: Reg::new(reg),
-                                s: s_reg,
-                            });
+                            self.emit(bridges::str_len(Reg::new(reg), s_reg));
                             Ok(TypedReg {
                                 reg: AnyReg::Int(Reg::new(reg)),
                                 ty: Ty::Int,
@@ -767,10 +709,7 @@ impl<'a> IrLowerer<'a> {
                         }
                         Ty::Any => {
                             let a_reg = any_of(v)?;
-                            self.emit(Instruction::AnyLen {
-                                target: Reg::new(reg),
-                                source: a_reg,
-                            });
+                            self.emit(bridges::any_len(Reg::new(reg), a_reg));
                             Ok(TypedReg {
                                 reg: AnyReg::Int(Reg::new(reg)),
                                 ty: Ty::Int,
@@ -778,10 +717,7 @@ impl<'a> IrLowerer<'a> {
                         }
                         Ty::Tbl(_) | Ty::Unknown(_) => {
                             let t_reg = ptr_of(v)?;
-                            self.emit(Instruction::TableLen {
-                                target: Reg::new(reg),
-                                table: t_reg,
-                            });
+                            self.emit(bridges::table_len(Reg::new(reg), t_reg));
                             Ok(TypedReg {
                                 reg: AnyReg::Int(Reg::new(reg)),
                                 ty: Ty::Int,

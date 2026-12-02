@@ -48,12 +48,11 @@ impl<'a> IrLowerer<'a> {
         // receipt: leak_contract/p7). The walk over empty or zero
         // lanes skips for free, so the unconditional bit costs nothing
         // on vestigial envs.
-        let flags = 0x01 | 0x80;
-        self.emit(Instruction::TableNew {
-            target: env,
-            elem: Ty::Str,
-            flags,
-        });
+        let flags = NewFlags {
+            sparse: true,
+            contains_tables: true,
+        };
+        self.emit(bridges::table_new(env, Ty::Str, flags));
         self.env_regs.push(env);
         let mut stored = BTreeSet::new();
         for name in faces.keys() {
@@ -103,10 +102,10 @@ impl<'a> IrLowerer<'a> {
             // face's type and the binding's type is no longer
             // writable.)
             let key = self.next_reg();
-            self.emit(Instruction::StrKeyConst {
-                target: Reg::new(key),
-                val: crate::abi::str_key_of_bytes(name.as_bytes()),
-            });
+            self.emit(bridges::str_key_const(
+                Reg::new(key),
+                crate::abi::str_key_of_bytes(name.as_bytes()),
+            ));
             // Box-is-binding: every boxed face — scalars and, since the
             // p9 reversal, `Tbl` alike — stores THE cell pointer and
             // registers this env as a holder for the root drain. No
@@ -143,16 +142,16 @@ impl<'a> IrLowerer<'a> {
                 // here is depth drift, and drift must stay balanced,
                 // not double-free). The env still drains the box
                 // itself: the box is the env's lane child.
-                self.emit(Instruction::TableNew {
-                    target: box_reg,
-                    elem: ty.clone(),
-                    flags: 0,
-                });
+                self.emit(bridges::table_new(
+                    box_reg,
+                    ty.clone(),
+                    NewFlags {
+                        sparse: false,
+                        contains_tables: false,
+                    },
+                ));
                 let idx = self.next_reg();
-                self.emit(Instruction::LoadInt {
-                    target: Reg::new(idx),
-                    val: 0,
-                });
+                self.emit(bridges::load_int(Reg::new(idx), 0));
                 self.table_set(box_reg, TableKey::Int(Reg::new(idx)), local.reg, &ty)?;
                 self.binding_cells.insert(box_id, vec![env]);
                 self.table_set(
@@ -175,17 +174,17 @@ impl<'a> IrLowerer<'a> {
             self.shape.env_faces.get(&ptr).cloned().unwrap_or_default();
         for (name, ty) in faces.clone() {
             let key = self.next_reg();
-            self.emit(Instruction::StrKeyConst {
-                target: Reg::new(key),
-                val: crate::abi::str_key_of_bytes(name.as_bytes()),
-            });
+            self.emit(bridges::str_key_const(
+                Reg::new(key),
+                crate::abi::str_key_of_bytes(name.as_bytes()),
+            ));
             let cell_id = self.next_reg();
             let cell = Reg::new(cell_id);
-            self.emit(Instruction::TableGet(<Ptr as CellRepr>::get(
+            self.emit(bridges::table_get::<Ptr>(
                 cell,
                 env,
                 TableKey::Str(Reg::new(key)),
-            )));
+            ));
             // Box-is-binding, expansion side: every face binds THE cell
             // — the same storage the definer holds — not a box[0]
             // snapshot. g's view IS the cell; a nested direct call's

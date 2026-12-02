@@ -3,14 +3,19 @@
 //! real modules here (Class A1, the checker's precedent): bodies
 //! verbatim, cross-file items `pub(super)` where rustc names one, the
 //! 28 `signal!` vacancies dead (`L7_PORT_MAP.md` §4).
+//!
+//! 7.4 (law 4): the lowerer mints nothing of its own — every
+//! instruction it emits is made in `crate::ir::bridges`, reached here
+//! as `bridges::` (the lowerer's bridge module re-exports the mints
+//! beside its own stateful helpers). `TypedReg` is IR vocabulary now.
 
 mod bridges;
 
 use crate::ast::{BinOp, CtorKey, Expr, NodeId, Stmt, UnOp};
 use crate::diag::Diagnostic;
 use crate::ir::{
-    AnyReg, BasicBlock, BlockId, Bool, CellRepr, DbgBind, Instruction, Int, IrProgram, Ptr, Reg,
-    RegId, RegKind, SourceLoc, TableKey, Terminator, repr_of,
+    AnyReg, BasicBlock, BlockId, Bool, DbgBind, Instr, Instruction, Int, IrProgram, NewFlags, Ptr,
+    Reg, RegId, RegKind, SourceLoc, TableKey, Terminator, TypedReg, repr_of,
 };
 use crate::shape::{
     ArmFreeEntry, BuiltinVerb, DoExitFree, FfiMint, FfiVerb, InstanceId, Keep, KeyLane,
@@ -18,8 +23,8 @@ use crate::shape::{
 };
 use crate::surface::Surface;
 use bridges::{
-    NumPair, NumSingle, OrdPair, any_of, bool_of, int_of, num_pair, num_single, ord_pair, phi_of,
-    phi_push, pooled_ptr_of, ptr_of, str_lane, string_repr,
+    NumPair, NumSingle, OrdPair, any_of, bool_of, int_of, num_pair, num_single, ord_pair,
+    pooled_ptr_of, ptr_of, str_lane, string_repr,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,12 +80,6 @@ struct Local {
     capture: Option<usize>,
     ty: Ty,
     layout: LayoutVerdict,
-}
-
-#[derive(Clone)]
-struct TypedReg {
-    reg: AnyReg,
-    ty: Ty,
 }
 
 struct BreakCtx {
