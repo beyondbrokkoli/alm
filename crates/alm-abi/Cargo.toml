@@ -1,0 +1,8 @@
+[package]
+name = "alm-abi"
+version = "0.1.0"
+edition = "2024"
+
+# The zero-dependency SSOT: the compiler, the runtime and the host
+# driver all consume this contract, so it must never grow a dependency.
+[dependencies]

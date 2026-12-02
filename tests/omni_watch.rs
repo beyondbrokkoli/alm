@@ -240,11 +240,15 @@ fn spawn(bin: &Path, args: &[String], omni: Option<&str>, strict: bool, core_lim
         sh.args(["-c", "ulimit -c 0 && exec \"$@\"", "sh"])
             .arg(bin)
             .args(args)
-            .current_dir(&scratch);
+            .current_dir(&scratch)
+            .env_remove("LD_LIBRARY_PATH");
         sh
     } else {
         let mut direct = Command::new(bin);
-        direct.args(args).current_dir(&scratch);
+        direct
+            .env_remove("LD_LIBRARY_PATH")
+            .args(args)
+            .current_dir(&scratch);
         direct
     };
     let output = watcher_env(cmd, omni, strict).output();

@@ -194,3 +194,78 @@ fn declare_text_lives_in_the_registry_alone() {
         }
     }
 }
+
+/// The `libalm_rt.a` export-coverage pin (the 8.x4 lesson made law):
+/// every non-intrinsic `RT_ABI` symbol — the whole vocabulary a module
+/// may declare — must exist as a defined `T` symbol in the built
+/// staticlib, or every module that uses it fails at link time. The two
+/// `llvm.*` rows are compiler-provided intrinsics the runtime never
+/// defines; they are the pin's named exclusion. The archive is the
+/// test's own profile's (the test binary sits at
+/// `target/<profile>/deps/`, so its grandparent is the workspace's
+/// profile dir — never a hand-copied path), and a missing archive is a
+/// loud failure, not a skip.
+#[test]
+fn rt_abi_vocabulary_is_exported_by_the_staticlib() {
+    let archive = std::env::current_exe()
+        .expect("the test binary's path")
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("deps/ has a parent")
+        .join("libalm_rt.a");
+    assert!(
+        archive.exists(),
+        "libalm_rt.a missing at {} — build the workspace first \
+         (cargo build --workspace runs before cargo test --workspace)",
+        archive.display()
+    );
+
+    let out = std::process::Command::new("nm")
+        .args(["-g", "--defined-only"])
+        .arg(&archive)
+        .output()
+        .expect("nm runs");
+    assert!(
+        out.status.success(),
+        "nm failed on {}: {}",
+        archive.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let defined: std::collections::BTreeSet<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            // `<value> T <symbol>` — the defined, exported text symbols.
+            let mut parts = l.split_whitespace();
+            let _value = parts.next()?;
+            let kind = parts.next()?;
+            (kind == "T").then(|| parts.next().unwrap_or_default().to_string())
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut checked = 0usize;
+    let mut intrinsics = 0usize;
+    let mut missing = Vec::new();
+    for (id, _decl) in RT_ABI {
+        if id.name().starts_with("llvm.") {
+            intrinsics += 1;
+            continue;
+        }
+        checked += 1;
+        if !defined.contains(id.name()) {
+            missing.push(id.name().to_string());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "libalm_rt.a dropped {} RT_ABI symbol(s) the backend may declare: {} \
+         — a dropped #[no_mangle] links every user into an undefined symbol",
+        missing.len(),
+        missing.join(", ")
+    );
+    assert_eq!(
+        (checked, intrinsics),
+        (49, 2),
+        "the registry's shape moved: 49 runtime rows + 2 llvm intrinsics is the law"
+    );
+}

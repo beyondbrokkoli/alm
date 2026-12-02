@@ -175,6 +175,28 @@ pub fn lower_stage(
     Ok(ir_program)
 }
 
+/// The whole compile, front through the backend: the LLVM IR text a
+/// build would link. The walk runs with the recording gate armed
+/// (`walk_pins: true`), and `source_file` is canonicalized at this
+/// boundary (mirror `main.rs:411`) — the `!DIFile` directory is the
+/// one place a relative path would change emitted bytes. Refusals at
+/// any stage carry the stage's diagnostics whole.
+pub fn compile_to_llvm(
+    src: &SourceFile,
+    surface: &Surface,
+    module_root: Option<&Path>,
+    source_file: &Path,
+    standalone: bool,
+) -> Result<String, Vec<Diagnostic>> {
+    let source_file =
+        std::fs::canonicalize(source_file).unwrap_or_else(|_| source_file.to_path_buf());
+    let analyzed =
+        analyze_stage(src, surface, module_root, true, standalone).map_err(|(_, diags)| diags)?;
+    let program =
+        lower_stage(&analyzed, surface, &source_file, standalone).map_err(|(_, diags)| diags)?;
+    backend_stage(&program).map_err(|(_, diags)| diags)
+}
+
 /// [abi] The backend — mirror `pipeline.rs:164`, the call that crosses
 /// the cut: the IR program becomes LLVM IR text. The emitter's only
 /// refusals are mirror's three (`Diagnostic::ty`, `M:backend.rs:796–806`),

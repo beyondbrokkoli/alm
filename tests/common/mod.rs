@@ -549,6 +549,9 @@ fn run_oracle(name: &str, text: &str) -> OracleRun {
         .current_dir(&scratch)
         .env_remove("ALM_OMNI")
         .env_remove("ALM_OMNI_STRICT")
+        // The sidecar law: the oracle's module binds its own sidecar
+        // via its baked RUNPATH, never this tree's.
+        .env_remove("LD_LIBRARY_PATH")
         .output()
         .unwrap_or_else(|e| panic!("running the oracle {} failed: {e}", binary.display()));
     OracleRun { out, scratch }

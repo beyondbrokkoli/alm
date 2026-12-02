@@ -35,6 +35,7 @@ pub mod lexer;
 pub mod lowerer;
 pub mod parser;
 pub mod pipeline;
+pub mod presets;
 pub mod require;
 pub mod shape;
 pub mod source;

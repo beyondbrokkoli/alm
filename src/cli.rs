@@ -11,7 +11,7 @@ use crate::surface::{Flag, Surface};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
-Usage: alm [--index-base=0|1] [--for-limit=exclusive|inclusive] [--module-root=DIR] [--exe|--lib] <mode> <file.lua>
+Usage: alm [--compat=alm|lua5.4|luajit] [--index-base=0|1] [--for-limit=exclusive|inclusive] [--module-root=DIR] [--exe|--lib] [-o <path>] [mode] <file.lua> [args...]
 
 Modes:
   (none)          check the whole compile: the front end, the require
@@ -78,7 +78,7 @@ impl DumpKind {
         }
     }
 
-    fn of(word: &str) -> Option<Self> {
+    pub fn of(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| word == kind.flag())
     }
 }
@@ -90,6 +90,9 @@ pub enum Mode {
     Check,
     /// One dump, printed to stdout; nothing is written.
     Dump(DumpKind),
+    /// The whole compile, then the clang link: the build trigger.
+    /// `-o`/`--output` names the artifact (defaults apply otherwise).
+    Build,
 }
 
 /// One parsed invocation.
@@ -103,6 +106,13 @@ pub struct Invocation {
     pub source: String,
     /// The words after the source file — the boundary's.
     pub words: Vec<String>,
+    /// `--debug`: -O0, frame pointers, no inlining — dev-loop tracing.
+    pub debug: bool,
+    /// `--verbose`: clang's stdout/stderr pass through to the console.
+    pub verbose: bool,
+    /// `-o`/`--output`: the build's artifact path. `None` keeps the
+    /// defaults (`libalm_out.so`, `alm_out` for `--exe`).
+    pub output: Option<PathBuf>,
 }
 
 /// What `argv` asked for: the help, or an invocation.
@@ -116,20 +126,28 @@ pub enum Parsed {
 /// source file; everything after it is a boundary word.
 pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut surface = Surface::default();
+    let mut preset_state = crate::presets::PresetState::default();
     let mut dump: Option<DumpKind> = None;
     let mut module_root: Option<PathBuf> = None;
     // [ffi] The link mode, parsed like --module-root (pipeline
     // configuration): the ffi gate reads it now, the link reads it
     // after. mirror's law — last flag wins, no refusal for repeats.
     let mut standalone = false;
+    // The driver's flags: link mode is the build trigger.
+    let mut debug = false;
+    let mut verbose = false;
+    let mut output: Option<PathBuf> = None;
     let mut source: Option<&str> = None;
     let mut words: Vec<String> = Vec::new();
 
-    for arg in args {
-        if let Some(_) = source {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if source.is_some() {
             // Boundary words after the source file belong to the
             // boundary host; unused until a build asks for them.
-            words.push(arg.clone());
+            words.push(arg.to_string());
+            i += 1;
             continue;
         }
         if arg == "--help" || arg == "-h" {
@@ -140,14 +158,67 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 return Err(format!("alm compiler error: pick one of {}", listed_or()));
             }
             dump = Some(kind);
+            i += 1;
             continue;
         }
         if arg == "--exe" {
             standalone = true;
+            i += 1;
             continue;
         }
         if arg == "--lib" {
             standalone = false;
+            i += 1;
+            continue;
+        }
+        if arg == "--debug" {
+            debug = true;
+            i += 1;
+            continue;
+        }
+        if arg == "--verbose" {
+            verbose = true;
+            i += 1;
+            continue;
+        }
+        if arg == "-o" || arg == "--output" {
+            // mirror's refusal wordings, verbatim: a missing value and
+            // a directory-shaped path both refuse before anything runs.
+            let Some(p) = args.get(i + 1) else {
+                return Err("alm compiler error: --output requires a file path argument".into());
+            };
+            if std::path::Path::new(p.as_str()).is_dir() {
+                return Err(format!(
+                    "alm compiler error: --output must be a file path, not a directory: {p}"
+                ));
+            }
+            output = Some(p.into());
+            i += 2;
+            continue;
+        }
+        if let Some(raw) = arg.strip_prefix("--output=") {
+            if raw.is_empty() {
+                return Err("alm compiler error: --output requires a file path argument".into());
+            }
+            if std::path::Path::new(raw).is_dir() {
+                return Err(format!(
+                    "alm compiler error: --output must be a file path, not a directory: {raw}"
+                ));
+            }
+            output = Some(raw.into());
+            i += 1;
+            continue;
+        }
+        if let Some(raw) = arg.strip_prefix("--compat=") {
+            // [surface] A preset expands through the same `Flag` law
+            // the explicit spellings ride; the conflict law is
+            // order-independent and lives in `PresetState`.
+            let preset = crate::presets::Preset::parse(raw)?;
+            preset_state.add_preset(preset)?;
+            for flag in preset.flags() {
+                flag.apply(&mut surface);
+            }
+            i += 1;
             continue;
         }
         if let Some(raw) = arg.strip_prefix("--module-root=") {
@@ -162,13 +233,28 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 );
             }
             module_root = Some(raw.into());
+            i += 1;
             continue;
         }
         if arg.starts_with('-') {
-            Flag::parse(arg)?.apply(&mut surface);
+            let flag = Flag::parse(arg)?;
+            preset_state.add_explicit(flag)?;
+            flag.apply(&mut surface);
+            i += 1;
             continue;
         }
         source = Some(arg);
+        i += 1;
+    }
+
+    // The conflict is order-independent: a dump prints and writes
+    // nothing, so an --output has nothing to name beside it.
+    if dump.is_some() && output.is_some() {
+        return Err(
+            "alm compiler error: a --dump-* mode prints and writes nothing — \
+             --output has nothing to name"
+                .into(),
+        );
     }
 
     let Some(source) = source else {
@@ -180,16 +266,23 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
 
     Ok(Parsed::Run(Invocation {
         surface,
-        mode: dump.map_or(Mode::Check, Mode::Dump),
+        mode: match (dump, output.is_some()) {
+            (Some(kind), _) => Mode::Dump(kind),
+            (None, true) => Mode::Build,
+            (None, false) => Mode::Check,
+        },
         module_root,
         standalone,
         source: source.to_string(),
         words,
+        debug,
+        verbose,
+        output,
     }))
 }
 
 /// The dump flags as a prose list: `a, b, c or d`.
-fn listed_or() -> String {
+pub fn listed_or() -> String {
     let flags: Vec<&str> = DumpKind::ALL.iter().map(|k| k.flag()).collect();
     let (last, head) = flags.split_last().expect("at least one dump kind");
     format!("{} or {last}", head.join(", "))
@@ -289,5 +382,29 @@ mod tests {
         );
         // A flag alone is not a source file.
         assert_eq!(parse(&words(["--dump-llvm"])).unwrap_err(), err);
+    }
+}
+
+#[cfg(test)]
+mod build_mode_tests {
+    use super::*;
+
+    fn run<const N: usize>(args: [&str; N]) -> Invocation {
+        match parse(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+            .expect("the invocation parses")
+        {
+            Parsed::Run(inv) => inv,
+            Parsed::Help => panic!("a help request, not an invocation"),
+        }
+    }
+
+    /// The build trigger is `-o`/`--output`: the artifact names the
+    /// build, a bare source stays a silent check.
+    #[test]
+    fn an_output_flag_turns_the_invocation_into_a_build() {
+        assert!(matches!(run(["x.lua"]).mode, Mode::Check));
+        assert!(matches!(run(["-o", "x.so", "x.lua"]).mode, Mode::Build));
+        assert!(matches!(run(["--output=x.so", "x.lua"]).mode, Mode::Build));
+        assert!(matches!(run(["--exe", "x.lua"]).mode, Mode::Check));
     }
 }

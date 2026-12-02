@@ -18,9 +18,79 @@
 //! the tree it reads.
 
 use crate::ast::{BinOp, CtorKey, Expr, NodeId, Stmt, UnOp};
+use crate::diag::Diagnostic;
+use crate::lexer;
+use crate::pipeline;
 use crate::shape::{BuiltinVerb, FfiVerb, ShapeFacts};
+use crate::source::SourceFile;
+use crate::surface::Surface;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::path::Path;
+
+/// The one dump dispatch drivers reuse: `--dump-tokens` lexes,
+/// `--dump-ast` prints the post-desugar program, `--dump-shape` walks
+/// the facts, `--dump-ir` lowers, `--dump-llvm` emits the module. The
+/// walk runs with the recording gate armed and `source_file`
+/// canonicalized (mirror `main.rs:411`) — the same law a build obeys.
+/// Refusals at any stage carry the stage's diagnostics whole; a clean
+/// dump returns the text (the driver prints it).
+pub fn run_dump(
+    kind: crate::cli::DumpKind,
+    src: &SourceFile,
+    surface: &Surface,
+    module_root: Option<&Path>,
+    source_file: &Path,
+    standalone: bool,
+) -> Result<String, Vec<Diagnostic>> {
+    match kind {
+        crate::cli::DumpKind::Tokens => {
+            let out = lexer::lex(src);
+            if let Some(err) = out.error {
+                return Err(vec![Diagnostic::syntax(err.text).with_site(Some(err.line))]);
+            }
+            let mut text = String::new();
+            for (token, span) in &out.tokens {
+                writeln!(text, "{token:?} {}..{}", span.start, span.end)
+                    .expect("writing to a String cannot fail");
+            }
+            Ok(text)
+        }
+        crate::cli::DumpKind::Ast => {
+            let out = pipeline::front(src, surface);
+            if !out.is_ok() {
+                return Err(out.diagnostics);
+            }
+            Ok(render_ast(&out.ast))
+        }
+        crate::cli::DumpKind::Shape => {
+            let out = pipeline::analyze_stage(src, surface, module_root, true, standalone)
+                .map_err(|(_, diags)| diags)?;
+            Ok(render_shape(&out.facts, &out.ast))
+        }
+        crate::cli::DumpKind::Ir => {
+            let program = lowered(src, surface, module_root, source_file, standalone)
+                .map_err(|(_, diags)| diags)?;
+            Ok(program.render())
+        }
+        crate::cli::DumpKind::Llvm => {
+            pipeline::compile_to_llvm(src, surface, module_root, source_file, standalone)
+        }
+    }
+}
+
+/// The compile through the lowerer: the front end, the splice, the
+/// walk, the ffi gate, then the program. The dump arms share it.
+fn lowered(
+    src: &SourceFile,
+    surface: &Surface,
+    module_root: Option<&Path>,
+    source_file: &Path,
+    standalone: bool,
+) -> Result<crate::ir::IrProgram, (pipeline::Stage, Vec<Diagnostic>)> {
+    let analyzed = pipeline::analyze_stage(src, surface, module_root, true, standalone)?;
+    pipeline::lower_stage(&analyzed, surface, source_file, standalone)
+}
 
 /// Renders the post-desugar program exactly as `alm --dump-ast` and
 /// the parse goldens print it.

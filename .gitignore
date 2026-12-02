@@ -1,4 +1,12 @@
 target
 *.md
 .alm_trace.bin
+.alm_rt_trace.bin
 tests/goldens
+lock
+diff
+*.ll
+libalm_out.so
+alm_out
+__pycache__
+

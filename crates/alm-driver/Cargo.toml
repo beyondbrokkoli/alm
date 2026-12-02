@@ -1,0 +1,14 @@
+[package]
+name = "alm-driver"
+version = "0.1.0"
+edition = "2024"
+
+# The driver: the `alm` binary — a thin dispatcher over the compiler
+# library's facade (`alm`) with the ABI types from `alm-abi`.
+[[bin]]
+name = "alm"
+path = "src/main.rs"
+
+[dependencies]
+alm-abi = { path = "../alm-abi" }
+alm = { path = "../.." }

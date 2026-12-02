@@ -1,0 +1,154 @@
+//! [surface] The compat presets' corpus equivalence: compiling through
+//! `--compat=lua5.4` / `--compat=luajit` must be byte-identical to
+//! compiling with the explicit flag spellings, and `--compat=alm`
+//! byte-identical to the default surface — across every locked case
+//! the flags apply to. The expansion rides the same `Flag` law, so the
+//! emitted module cannot know which spelling chose it.
+
+use alm::pipeline;
+use alm::presets::Preset;
+use alm::source::SourceFile;
+use alm::surface::{Flag, Surface};
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// A locked case's `-- FLAGS:` words (run.lua `parse_pins`' grammar).
+fn flags_of(text: &str) -> Vec<String> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("-- FLAGS:"))
+        .into_iter()
+        .flat_map(str::split_whitespace)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The surface the case's explicit flags build (the driver's parse,
+/// minus the non-surface words `--exe`/`--module-root=`).
+fn explicit_surface(flags: &[String]) -> Surface {
+    let mut surface = Surface::default();
+    for word in flags {
+        if word.starts_with("--index-base=") || word.starts_with("--for-limit=") {
+            Flag::parse(word)
+                .expect("a corpus surface flag")
+                .apply(&mut surface);
+        }
+    }
+    surface
+}
+
+/// The module root the case anchors (`--module-root=DIR`, relative to
+/// the repo root, the way the harness passes it).
+fn module_root_of(flags: &[String]) -> Option<PathBuf> {
+    flags.iter().find_map(|w| {
+        w.strip_prefix("--module-root=")
+            .filter(|raw| !raw.is_empty())
+            .map(|raw| root().join(raw))
+    })
+}
+
+/// One locked case compiled through `surface`: the exact LLVM IR text
+/// a build would link.
+fn compile_locked(
+    case: &Path,
+    text: &str,
+    surface: &Surface,
+    standalone: bool,
+    module_root: Option<&Path>,
+) -> String {
+    let src = SourceFile::new(case.display().to_string(), text.to_string());
+    pipeline::compile_to_llvm(&src, surface, module_root, case, standalone).unwrap_or_else(
+        |diags| {
+            panic!(
+                "{} refused: {}",
+                case.display(),
+                diags
+                    .iter()
+                    .map(|d| d.render())
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            )
+        },
+    )
+}
+
+/// Across all 320 locked cases: the `--index-base=1 --for-limit=inclusive`
+/// cases compile byte-identically through `--compat=lua5.4` and
+/// `--compat=luajit` as through the explicit spellings; the base-0
+/// cases compile byte-identically through `--compat=alm` as through
+/// the default surface.
+#[test]
+fn compat_presets_are_byte_identical_to_their_explicit_flags() {
+    let mut both = 0usize;
+    let mut base0 = 0usize;
+    let locks = std::fs::read_dir(root().join("lock")).expect("the lock observatory");
+    let mut stems: Vec<String> = locks
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".ll"))
+        .map(|n| n.trim_end_matches(".ll").to_string())
+        .collect();
+    stems.sort();
+
+    for stem in &stems {
+        let case = root().join("cases").join(format!("{stem}.lua"));
+        let text =
+            std::fs::read_to_string(&case).unwrap_or_else(|e| panic!("{}: {e}", case.display()));
+        let flags = flags_of(&text);
+        let standalone = flags.iter().any(|w| w == "--exe");
+        let module_root = module_root_of(&flags);
+        let has_base1 = flags.iter().any(|w| w == "--index-base=1");
+        let has_inclusive = flags.iter().any(|w| w == "--for-limit=inclusive");
+
+        if has_base1 && has_inclusive {
+            both += 1;
+            let explicit = explicit_surface(&flags);
+            let golden =
+                compile_locked(&case, &text, &explicit, standalone, module_root.as_deref());
+            for name in ["lua5.4", "luajit"] {
+                let preset = Preset::parse(name).expect("a named preset");
+                let mut surface = Surface::default();
+                for flag in preset.flags() {
+                    flag.apply(&mut surface);
+                }
+                let via_preset =
+                    compile_locked(&case, &text, &surface, standalone, module_root.as_deref());
+                assert_eq!(
+                    golden, via_preset,
+                    "{stem}: --compat={name} drifted from the explicit flags"
+                );
+            }
+        } else if !has_base1 {
+            base0 += 1;
+            let golden = compile_locked(
+                &case,
+                &text,
+                &Surface::default(),
+                standalone,
+                module_root.as_deref(),
+            );
+            let mut surface = Surface::default();
+            for flag in Preset::Alm.flags() {
+                flag.apply(&mut surface);
+            }
+            let via_preset =
+                compile_locked(&case, &text, &surface, standalone, module_root.as_deref());
+            assert_eq!(
+                golden, via_preset,
+                "{stem}: --compat=alm drifted from the default surface"
+            );
+        }
+    }
+
+    assert!(
+        both >= 5,
+        "the both-flags group shrank to {both} — the preset pin's population is the corpus's"
+    );
+    assert!(
+        base0 >= 100,
+        "the base-0 group shrank to {base0} — the alm-preset pin's population is the corpus's"
+    );
+    println!("preset_pins: {both} both-flags cases + {base0} base-0 cases, all byte-identical");
+}

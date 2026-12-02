@@ -31,6 +31,21 @@ impl fmt::Display for ReadError {
     }
 }
 
+impl ReadError {
+    /// Mirror's exact read-failure block (path, current directory,
+    /// system error) so a missing file looks identical in both
+    /// compilers — the wording the old `main.rs` rendered inline.
+    pub fn render(&self) -> String {
+        let cwd = std::env::current_dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "unknown".to_string());
+        format!(
+            "alm compiler error: Failed to read source file '{}'\n  Current directory: {cwd}\n  System error: {}",
+            self.path, self.source
+        )
+    }
+}
+
 impl SourceFile {
     pub fn new(path: impl Into<String>, text: impl Into<String>) -> Self {
         let text = text.into();

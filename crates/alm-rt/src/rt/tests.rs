@@ -1,0 +1,511 @@
+//! The unit pins: strkey/ownership/reclaim laws and the free_except
+//! faces. Verbatim semantics from the pre-split single-file runtime.
+
+use std::ptr;
+
+use super::*;
+
+#[cfg(test)]
+mod strkey_tests {
+    use super::*;
+
+    #[test]
+    fn refused_row_store_reclaims_the_child() {
+        // The ownership contract: a store the destination refuses (a
+        // negative physical key no-ops) must free the incoming row --
+        // static ownership already moved it into the store's hands, so
+        // nobody else holds it. The row symbol itself is the proof;
+        // the free poisons the child's header, which is race-free
+        // proof against parallel tests (ALLOC_COUNT itself is
+        // process-wide).
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let child = unsafe { alm_tbl_new(8, 0) };
+
+        let slot: *const u8 = std::ptr::addr_of!(child).cast();
+        unsafe { alm_tbl_set_row(parent, -1, slot) };
+
+        // The poison read is a real-allocator law: the header's memory
+        // is freed, and the detector reads it only because the system
+        // allocator recycles lazily. Under Miri a freed read is UB by
+        // definition, so the interpreter proves the reclaim through the
+        // laws around it (the refuse no-growth, the parent's exit free
+        // without a second free of the child).
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*child).esize).read() },
+            FREE_POISON_ESIZE,
+            "the refused row is freed at the store"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_len(parent) },
+            0,
+            "the refuse path must not grow #t"
+        );
+        unsafe { alm_tbl_free(parent) };
+    }
+
+    #[test]
+    fn refused_row_store_reclaims_without_the_header_bit() {
+        // The row symbol carries the ownership proof, not the
+        // destination's contains_tables bit: a row-housing parent the
+        // header never flagged still reclaims its refused child.
+        let parent = unsafe { alm_tbl_new(8, 0) };
+        let child = unsafe { alm_tbl_new(8, 0) };
+
+        let slot: *const u8 = std::ptr::addr_of!(child).cast();
+        unsafe { alm_tbl_set_row(parent, -1, slot) };
+
+        // The poison read: real-allocator law (see the twin above).
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*child).esize).read() },
+            FREE_POISON_ESIZE,
+            "the refused row is freed with no header bit to consult"
+        );
+        unsafe { alm_tbl_free(parent) };
+    }
+
+    #[test]
+    fn refused_handle_store_drops_even_when_the_bit_is_set() {
+        // The twin face law: a pooled handle (an interned string or a
+        // closure's creation env) is never owned by the destination,
+        // so the handle symbol drops a refused store even into a
+        // bit-set parent -- the old bit-consulted reclaim could have
+        // freed a borrowed env as a table.
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let child = unsafe { alm_tbl_new(8, 0) };
+
+        let slot: *const u8 = std::ptr::addr_of!(child).cast();
+        unsafe { alm_tbl_set(parent, -1, slot) };
+
+        assert_ne!(
+            unsafe { std::ptr::addr_of!((*child).esize).read() },
+            FREE_POISON_ESIZE,
+            "the refused handle is dropped, never freed as a table"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_len(parent) },
+            0,
+            "the refuse path must not grow #t"
+        );
+        unsafe { alm_tbl_free(parent) };
+        unsafe { alm_tbl_free(child) };
+    }
+
+    #[test]
+    fn replaced_row_store_reclaims_the_displaced_child() {
+        // The replace law: a slot that already houses a table stores a
+        // second one, so the displaced occupant is left with zero owners
+        // the moment its last pointer is clobbered — set_core frees it
+        // before the write, and the replacement rides the slot after.
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let first = unsafe { alm_tbl_new(8, 0) };
+        let second = unsafe { alm_tbl_new(8, 0) };
+
+        let a: *const u8 = std::ptr::addr_of!(first).cast();
+        unsafe { alm_tbl_set_row(parent, 0, a) };
+        let b: *const u8 = std::ptr::addr_of!(second).cast();
+        unsafe { alm_tbl_set_row(parent, 0, b) };
+
+        // The poison read on the displaced (freed) header: real-allocator
+        // law (see refused_row_store_reclaims_the_child).
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*first).esize).read() },
+            FREE_POISON_ESIZE,
+            "the displaced row is freed at the store that displaces it"
+        );
+        assert_ne!(
+            unsafe { std::ptr::addr_of!((*second).esize).read() },
+            FREE_POISON_ESIZE,
+            "the replacement rides the slot untouched"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_len(parent) },
+            1,
+            "a replace holds the border, never grows it"
+        );
+        // The slot's owner is the replacement now; the parent's exit
+        // free walks its valid slot words and collects it.
+        unsafe { alm_tbl_free(parent) };
+    }
+
+    #[test]
+    fn overflow_parked_row_is_reclaimed_when_dense_grows_into_it() {
+        // The park seam (probes/p22_overflow_park_dense_grow_leak.lua):
+        // a store above `len + SPARSE_THRESHOLD` rides Branch 2 and parks
+        // the row in the overflow map (which IS tbl.sparse_map --
+        // dense_overflow_mut lazily allocates it) while tbl.mode stays Dense.
+        // If tbl.len later grows so the SAME index flips into Branch 3's
+        // dense envelope, the span word reads 0 (a parked index has never
+        // had a span write) and the map entry drops. The bare remove used
+        // to orphan the parked row behind the write's back; set_core now
+        // feeds the removed lane through reclaim_displaced_child, the
+        // same law the span word already obeys.
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let parked = unsafe { alm_tbl_new(8, 0) };
+        let filler = unsafe { alm_tbl_new(8, 0) };
+        let replacement = unsafe { alm_tbl_new(8, 0) };
+
+        // Park: 100001 > 0 + SPARSE_THRESHOLD. The map allocates, the
+        // border stretches to the parked index + 1, and the span stays
+        // empty -- the park must never be a span write.
+        let parked_lane: *const u8 = std::ptr::addr_of!(parked).cast();
+        unsafe { alm_tbl_set_row(parent, 100_001, parked_lane) };
+        assert_eq!(
+            unsafe { (*parent).len },
+            0,
+            "the overflow park must not grow the span"
+        );
+        assert_eq!(unsafe { alm_tbl_len(parent) }, 100_002);
+        assert!(unsafe { (*parent).dense_overflow() }.is_some());
+        assert_eq!(
+            unsafe { &*parent }
+                .dense_overflow()
+                .and_then(|m| m.get(&100_001))
+                .copied(),
+            Some(parked as usize as u128),
+            "the row's lane lives in the overflow map"
+        );
+
+        // Grow the dense span past the seam: index 9 (<= 10 +
+        // SPARSE_THRESHOLD) spands to len 10, so the next write to
+        // 100001 (<= 10 + SPARSE_THRESHOLD) takes Branch 3.
+        let filler_lane: *const u8 = std::ptr::addr_of!(filler).cast();
+        unsafe { alm_tbl_set_row(parent, 9, filler_lane) };
+        assert_eq!(unsafe { (*parent).len }, 10);
+        assert_eq!(
+            unsafe { &*parent }
+                .dense_overflow()
+                .and_then(|m| m.get(&100_001))
+                .copied(),
+            Some(parked as usize as u128),
+            "the unrelated grow keeps the park parked"
+        );
+
+        // Branch 3 over the parked index: the span word was 0, the map
+        // entry drops, and -- the fix -- the parked row frees before the
+        // replacement takes the slot.
+        let replacement_lane: *const u8 = std::ptr::addr_of!(replacement).cast();
+        unsafe { alm_tbl_set_row(parent, 100_001, replacement_lane) };
+
+        // The reclaim's poison read: real-allocator law (see
+        // replaced_row_store_reclaims_the_displaced_child). Under Miri
+        // the freed header is exhausted, and the zero-leak exit (the
+        // interpreter's own detector) carries the proof: the parked row
+        // is nobody's child anymore, so only the reclaim could have
+        // collected it.
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*parked).esize).read() },
+            FREE_POISON_ESIZE,
+            "the parked row frees at the dense flip, not at the drop"
+        );
+        assert!(
+            unsafe { &*parent }
+                .dense_overflow()
+                .and_then(|m| m.get(&100_001))
+                .is_none()
+        );
+        assert_eq!(unsafe { (*parent).len }, 100_002);
+        let lane = unsafe { ((*parent).data as *const u64).add(100_001).read() };
+        assert_eq!(
+            lane as usize, replacement as usize,
+            "the replacement's lane is the span slot's answer"
+        );
+        unsafe {
+            let mut got: u64 = 0;
+            alm_tbl_get(parent, 100_001, ptr::addr_of_mut!(got).cast(), 8);
+            assert_eq!(
+                got as usize, replacement as usize,
+                "the read face answers the replacement through the span"
+            );
+        };
+        assert_ne!(
+            unsafe { std::ptr::addr_of!((*replacement).esize).read() },
+            FREE_POISON_ESIZE,
+            "the replacement rides the slot untouched"
+        );
+
+        // The span's rows collect at the exit: the filler and the
+        // replacement are the parent's valid slot words now.
+        unsafe { alm_tbl_free(parent) };
+    }
+
+    #[test]
+    fn row_store_self_replace_reclaims_nothing() {
+        // Resetting a slot to its own row is not a replace: the old and
+        // the new are the same table, and freeing the lane the incoming
+        // store is about to house would clobber a live owner.
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let child = unsafe { alm_tbl_new(8, 0) };
+
+        let slot: *const u8 = std::ptr::addr_of!(child).cast();
+        unsafe { alm_tbl_set_row(parent, 0, slot) };
+        let border = unsafe { alm_tbl_len(parent) };
+        unsafe { alm_tbl_set_row(parent, 0, slot) };
+
+        assert_ne!(
+            unsafe { std::ptr::addr_of!((*child).esize).read() },
+            FREE_POISON_ESIZE,
+            "a self-replace holds the child, never frees it"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_len(parent) },
+            border,
+            "a self-replace rewrites one slot, nothing else"
+        );
+        unsafe { alm_tbl_free(parent) };
+    }
+
+    #[test]
+    fn handle_replace_drops_the_displaced_row_as_before() {
+        // The non-owned faces keep their recorded no-op-store law: a
+        // pooled handle (interned string, closure env) is never owned
+        // by the destination, so its replace drops the old cell without
+        // the free — freeing could reach a borrowed env. The orphaning
+        // that law implies for row slots is the static Row/Handle
+        // split's problem to never mint, not the runtime's to guess.
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let child = unsafe { alm_tbl_new(8, 0) };
+
+        let row: *const u8 = std::ptr::addr_of!(child).cast();
+        unsafe { alm_tbl_set_row(parent, 0, row) };
+        let word: u64 = 5;
+        unsafe { alm_tbl_set(parent, 0, ptr::addr_of!(word).cast()) };
+
+        assert_ne!(
+            unsafe { std::ptr::addr_of!((*child).esize).read() },
+            FREE_POISON_ESIZE,
+            "the handle replace drops, never frees, the displaced row"
+        );
+        let word_slot = unsafe { (*parent).data } as *const u64;
+        assert_eq!(
+            unsafe { word_slot.read() },
+            5,
+            "the scalar landed in the displaced slot"
+        );
+        // The orphaned child is this test's own; free it directly. The
+        // 5-word slot fails valid_slot_addr, so the parent's exit walk
+        // skips it instead of freeing the scalar as a table.
+        unsafe { alm_tbl_free(child) };
+        unsafe { alm_tbl_free(parent) };
+    }
+
+    #[test]
+    fn negative_keys_never_pollute_border() {
+        for flags in [0u8, 1u8] {
+            let t = unsafe { alm_tbl_new(std::mem::size_of::<i128>(), flags) };
+            let key = str_key_of_bytes(b"health");
+
+            unsafe { alm_tbl_set_any(t, 0, 41) };
+            unsafe { alm_tbl_set_any(t, 1, 7) };
+            unsafe { alm_tbl_set_any_skey(t, key, alm_any_pack(3, 0x1234)) };
+
+            assert_eq!(
+                unsafe { alm_tbl_len(t) },
+                2,
+                "record write must not touch #t"
+            );
+            assert_eq!(
+                unsafe { alm_tbl_get_any_skey(t, key) },
+                alm_any_pack(3, 0x1234)
+            );
+            assert_eq!(unsafe { alm_tbl_get_any(t, 0) }, 41);
+            assert_eq!(unsafe { alm_tbl_get_any(t, 1) }, 7);
+            assert_eq!(
+                unsafe { alm_tbl_get_any_skey(t, str_key_of_bytes(b"missing")) },
+                0
+            );
+            unsafe { alm_tbl_free(t) };
+        }
+    }
+
+    #[test]
+    fn str_range_integers_drop_through_the_int_faces() {
+        let t = unsafe { alm_tbl_new(std::mem::size_of::<i128>(), 0) };
+        let forged = str_key_of_bytes(b"health");
+        assert!(is_str_key(forged));
+
+        unsafe { alm_tbl_set_any(t, forged, alm_any_pack(3, 0x1234)) };
+        assert_eq!(
+            unsafe { alm_tbl_len(t) },
+            0,
+            "a forged str-range int must not grow #t"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_get_any_skey(t, str_key_of_bytes(b"health")) },
+            0,
+            "a forged str-range int must not create the record cell"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_get_any(t, forged) },
+            0,
+            "a forged str-range int reads the zero lane, not a cell"
+        );
+        unsafe { alm_tbl_free(t) };
+    }
+
+    #[test]
+    fn interned_strings_carry_their_key_in_the_prefix() {
+        let a = unsafe { alm_str_intern(b"player".as_ptr(), 6) };
+        let b = unsafe { alm_str_intern(b"player".as_ptr(), 6) };
+        assert_eq!(a, b, "intern dedup within the process pool");
+
+        let key = unsafe { alm_str_key(a) };
+        assert!(is_str_key(key), "pooled strings carry negative str keys");
+        assert_eq!(key, str_key_of_bytes(b"player"), "prefix cache == derive");
+
+        assert_eq!(unsafe { alm_str_len(a) }, 6);
+        assert_eq!(unsafe { *a }, b'p');
+    }
+
+    #[test]
+    fn key_derive_is_stable_and_disjoint_from_program_integers() {
+        let k1 = str_key_of_bytes(b"health");
+        let k2 = str_key_of_bytes(b"health");
+        assert_eq!(k1, k2);
+        assert_ne!(str_key_of_bytes(b"health"), str_key_of_bytes(b"wealth"));
+        assert!(k1 < 0);
+        assert!(is_str_key(k1));
+        assert!(!is_str_key(-1) && !is_str_key(-42) && !is_str_key(5));
+    }
+
+    #[test]
+    fn null_handle_keys_as_the_empty_string() {
+        let empty = str_key_of_bytes(b"");
+        assert_eq!(unsafe { alm_str_key(std::ptr::null()) }, empty);
+        assert!(is_str_key(empty));
+        let t = unsafe { alm_tbl_new(std::mem::size_of::<i128>(), 0) };
+        unsafe { alm_tbl_set_any_skey(t, alm_str_key(std::ptr::null()), alm_any_pack(3, 0x1234)) };
+        assert_eq!(
+            unsafe { alm_tbl_get_any_skey(t, empty) },
+            alm_any_pack(3, 0x1234),
+            "a store through the null handle lands in t[\"\"], the empty string's own slot"
+        );
+        // The int face keeps its own law: a negative index is refused
+        // (alm_str_key's null answer is a tagged key, never -1 now).
+        unsafe { alm_tbl_set_any(t, -1, alm_any_pack(3, 0x1234)) };
+        assert_eq!(
+            unsafe { alm_tbl_len(t) },
+            0,
+            "a store through a negative index must no-op"
+        );
+        assert_eq!(
+            unsafe { alm_tbl_get_any(t, 0) },
+            0,
+            "array slot 0 must stay untouched (answering 0 would alias it)"
+        );
+        unsafe { alm_tbl_free(t) };
+    }
+
+    #[test]
+    fn the_empty_string_interns_as_the_null_handle() {
+        // The one-empty law, at every producing face: zero-length
+        // interning answers the null handle — the Rust export, the C
+        // pool beneath it, concat's product — so the literal "" and a
+        // missing cell's zero lane are one value. Pointer equality is
+        // all `==` ever does, and one value needs no normalization.
+        assert_eq!(unsafe { alm_str_intern(b"".as_ptr(), 0) }, ptr::null());
+        assert_eq!(
+            unsafe { alm_str_concat(ptr::null(), ptr::null()) },
+            ptr::null(),
+            "concat of two empties is the one empty"
+        );
+        assert_eq!(
+            unsafe { alm_str_key(ptr::null()) },
+            EMPTY_STR_KEY,
+            "the one empty keys as the empty string's own minted key"
+        );
+    }
+}
+
+#[cfg(test)]
+mod free_except_tests {
+    use super::*;
+
+    // The keep faces behind every returned-table borrow: free_tbl
+    // walks the parent's valid slot words and the keep set is the
+    // exact-match veto at each recursion step. These seams carried
+    // zero unit tests until W2 — the closure-over-rows corpus case
+    // exercises them end to end; these pin the veto law at the seam.
+
+    #[test]
+    fn free_except_spares_the_kept_row_and_frees_the_rest() {
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let keep = unsafe { alm_tbl_new(8, 0) };
+        let dropme = unsafe { alm_tbl_new(8, 0) };
+
+        unsafe { alm_tbl_set_row(parent, 0, std::ptr::addr_of!(keep).cast()) };
+        unsafe { alm_tbl_set_row(parent, 1, std::ptr::addr_of!(dropme).cast()) };
+        assert_eq!(unsafe { alm_tbl_len(parent) }, 2);
+
+        unsafe { alm_tbl_free_except(parent, keep) };
+
+        // The unkept sibling died at the walk (real-allocator law; the
+        // Miri stance is the strkey_tests poison note).
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*dropme).esize).read() },
+            FREE_POISON_ESIZE,
+            "the unkept row is reclaimed by the parent's walk"
+        );
+        // The kept row is alive and usable, then freeable clean — the
+        // keep was a skip, not a mark: validate_header_before_free
+        // must still pass on it.
+        let word: u64 = 7;
+        unsafe { alm_tbl_set(keep, 0, ptr::addr_of!(word).cast()) };
+        let mut back: u64 = 0;
+        unsafe { alm_tbl_get(keep, 0, ptr::addr_of_mut!(back).cast(), 8) };
+        assert_eq!(back, 7, "the kept row survived the parent's free");
+        unsafe { alm_tbl_free(keep) };
+    }
+
+    #[test]
+    fn free_except_n_spares_every_kept_row() {
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let a = unsafe { alm_tbl_new(8, 0) };
+        let b = unsafe { alm_tbl_new(8, 0) };
+        let c = unsafe { alm_tbl_new(8, 0) };
+
+        unsafe { alm_tbl_set_row(parent, 0, std::ptr::addr_of!(a).cast()) };
+        unsafe { alm_tbl_set_row(parent, 1, std::ptr::addr_of!(b).cast()) };
+        unsafe { alm_tbl_set_row(parent, 2, std::ptr::addr_of!(c).cast()) };
+
+        let keeps = [a, c];
+        unsafe { alm_tbl_free_except_n(parent, keeps.as_ptr(), keeps.len()) };
+
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*b).esize).read() },
+            FREE_POISON_ESIZE,
+            "only the listed rows are spared"
+        );
+        for (i, t) in [a, c].into_iter().enumerate() {
+            let word = 10 + i as u64;
+            unsafe { alm_tbl_set(t, 0, ptr::addr_of!(word).cast()) };
+            let mut back: u64 = 0;
+            unsafe { alm_tbl_get(t, 0, ptr::addr_of_mut!(back).cast(), 8) };
+            assert_eq!(back, word, "kept row {i} survived the parent's free");
+            unsafe { alm_tbl_free(t) };
+        }
+    }
+
+    #[test]
+    fn free_except_n_null_keeps_frees_everything() {
+        // The null slice is the plain-free arm by contract: no veto,
+        // every valid slot word reclaimed.
+        let parent = unsafe { alm_tbl_new(8, 0x80) };
+        let child = unsafe { alm_tbl_new(8, 0) };
+        unsafe { alm_tbl_set_row(parent, 0, std::ptr::addr_of!(child).cast()) };
+
+        unsafe { alm_tbl_free_except_n(parent, std::ptr::null(), 0) };
+
+        #[cfg(not(miri))]
+        assert_eq!(
+            unsafe { std::ptr::addr_of!((*child).esize).read() },
+            FREE_POISON_ESIZE,
+            "a null keep list reclaims the whole subtree"
+        );
+    }
+}

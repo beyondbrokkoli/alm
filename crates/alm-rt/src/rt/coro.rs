@@ -1,0 +1,68 @@
+//! The coroutine faces over the async sidecar's coroutine lanes.
+
+use std::ffi::c_void;
+use std::ptr;
+
+use super::*;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alm_coro_create(lib: *mut c_void) -> i64 {
+    let id = unsafe { vx_coro_create(lib) };
+    id as i64
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alm_coro_resume(co: i64, t: *mut AlmTable) -> i64 {
+    let id = co as i32;
+    if id < 0 {
+        alm_fatal!(
+            "alm fatal: async.resume on handle {co} — the async registry \
+             was exhausted at create time (all lanes live); test \
+             async.create's result before resuming"
+        );
+    }
+    if unsafe { vx_coro_status(id) } == 1 && !t.is_null() {
+        let mut lanes = [0u64; 3];
+        for (i, lane) in lanes.iter_mut().enumerate() {
+            let mut buf: u128 = 0;
+            unsafe { alm_tbl_get(t, i as i64, ptr::addr_of_mut!(buf).cast(), 16) };
+            *lane = buf as u64;
+        }
+        unsafe { vx_coro_send(id, lanes[0], lanes[1], lanes[2]) };
+    }
+    let mut done: i32 = 0;
+    let value = unsafe {
+        vx_coro_start(id);
+        vx_coro_pull(id, &mut done)
+    };
+    if done != 0 { i64::MIN } else { value }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alm_coro_yield(value: i64) -> i64 {
+    let r = unsafe { vx_coro_yield(value as u64) };
+    if r == -2 {
+        alm_fatal!(
+            "alm fatal: async.yield of {value} — the drain word (i64::MIN) is \
+             reserved: a drained lane answers it, and only a drained lane, at \
+             async.resume; stream any other i64"
+        );
+    }
+    r
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alm_coro_status(co: i64) -> *const u8 {
+    let word: &[u8] = match unsafe { vx_coro_status(co as i32) } {
+        1 => b"suspended",
+        2 => b"running",
+        _ => b"dead",
+    };
+    unsafe { alm_str_intern(word.as_ptr(), word.len()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alm_coro_close(co: i64) -> i64 {
+    unsafe { vx_coro_join(co as i32) };
+    0
+}

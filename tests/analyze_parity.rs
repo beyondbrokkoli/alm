@@ -201,6 +201,11 @@ fn mirror_run(binary: &PathBuf, case: &PathBuf, flags: &[String]) -> (bool, Stri
         .arg(format!("--module-root={}", module_root().display()))
         .arg(case)
         .current_dir(&scratch)
+        // The oracle's module binds its OWN sidecar via its baked
+        // RUNPATH; cargo's test-harness LD_LIBRARY_PATH would shadow it
+        // with this tree's sidecar, whose symbol set the oracle's
+        // modules were never linked against.
+        .env_remove("LD_LIBRARY_PATH")
         .output()
         .expect("the oracle binary runs");
     let stderr = String::from_utf8_lossy(&out.stderr);

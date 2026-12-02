@@ -1,3 +1,7 @@
+[workspace]
+members = ["crates/alm-abi", "crates/alm-rt", "crates/alm-driver"]
+resolver = "2"
+
 [package]
 name = "alm"
 version = "0.1.0"
@@ -8,11 +12,17 @@ edition = "2024"
 # resolution and span behavior must not drift between the two compilers.
 [dependencies]
 logos = "=0.16.1"
+alm-abi = { path = "crates/alm-abi" }
 
 [lib]
 name = "alm"
 path = "src/lib.rs"
 
-[[bin]]
-name = "alm"
-path = "src/main.rs"
+# The workspace's codegen laws — mirror's release profile: the runtime's
+# alignment debug_asserts ride every release build, codegen is one unit,
+# and a panic aborts loud.
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
+debug-assertions = true

@@ -95,6 +95,9 @@ fn run(bin: &Path, args: &[String]) -> std::process::Output {
     Command::new(bin)
         .args(args)
         .current_dir(cwd)
+        // Same sidecar law as analyze_parity: each binary's module
+        // binds its own sidecar via its baked RUNPATH.
+        .env_remove("LD_LIBRARY_PATH")
         .output()
         .unwrap_or_else(|e| panic!("running {} failed: {e}", bin.display()))
 }

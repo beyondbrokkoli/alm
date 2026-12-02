@@ -1,0 +1,14 @@
+[package]
+name = "alm-rt"
+version = "0.1.0"
+edition = "2024"
+
+# The frozen runtime body: `staticlib` for the clang link, `rlib` for
+# the unit tests. The ABI comes whole from `alm-abi` — the SSOT.
+[lib]
+name = "alm_rt"
+path = "src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+alm-abi = { path = "../alm-abi" }

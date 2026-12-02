@@ -15,7 +15,27 @@ dependencies = [
 name = "alm"
 version = "0.1.0"
 dependencies = [
+ "alm-abi",
  "logos",
+]
+
+[[package]]
+name = "alm-abi"
+version = "0.1.0"
+
+[[package]]
+name = "alm-driver"
+version = "0.1.0"
+dependencies = [
+ "alm",
+ "alm-abi",
+]
+
+[[package]]
+name = "alm-rt"
+version = "0.1.0"
+dependencies = [
+ "alm-abi",
 ]
 
 [[package]]
