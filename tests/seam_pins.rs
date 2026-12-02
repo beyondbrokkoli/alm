@@ -1,0 +1,563 @@
+//! L7.5's single-site seam pins (`L7_DESIGN.md` §9, `L7_BRIEF_7.5.md` §3):
+//! the four seams L13 (`--len=run`) will edit, each pinned to one site so
+//! the leg fails loudly the day a second site appears, plus the fifth
+//! reading for the `Instruction` seal (law 4).
+//!
+//! This is the first leg that reads `src/` directly through
+//! `env!("CARGO_MANIFEST_DIR")` (the others read goldens and cases).
+//! Comments and string/char literal bodies are stripped before counting
+//! so prose mentions never spoof or hide a code site, while line numbers
+//! stay 1-based exact.
+
+use std::path::{Path, PathBuf};
+
+fn manifest_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{} unreadable: {e}", dir.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|e| panic!("entry in {} unreadable: {e}", dir.display()))
+                .path()
+        })
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            collect_rs_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn rel_path(path: &Path) -> String {
+    let rel = path
+        .strip_prefix(manifest_dir())
+        .unwrap_or_else(|_| panic!("{} is outside CARGO_MANIFEST_DIR", path.display()));
+    rel.to_string_lossy().replace('\\', "/")
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Strip Rust `//` and nested `/* ... */` comments as well as string and
+/// char literal bodies, preserving every `\n` so 1-based line numbers
+/// match the original file verbatim.
+fn strip_comments_and_literals(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut i = 0;
+    let mut block_depth = 0usize;
+
+    while i < len {
+        if block_depth > 0 {
+            if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                block_depth += 1;
+                i += 2;
+            } else if i + 1 < len && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                block_depth -= 1;
+                i += 2;
+            } else {
+                if bytes[i] == b'\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+            continue;
+        }
+
+        // Line comment: skip until newline (keep the newline).
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        // Block comment start.
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            block_depth = 1;
+            i += 2;
+            continue;
+        }
+
+        // Raw string literal: r"..." or r#"..."# (and byte raw br"..." / br#"..."#).
+        if (bytes[i] == b'r' || (bytes[i] == b'b' && i + 1 < len && bytes[i + 1] == b'r'))
+            && (i == 0 || !is_ident_byte(bytes[i - 1]))
+        {
+            let r_pos = if bytes[i] == b'b' { i + 1 } else { i };
+            let mut j = r_pos + 1;
+            let mut hashes = 0usize;
+            while j < len && bytes[j] == b'#' {
+                hashes += 1;
+                j += 1;
+            }
+            if j < len && bytes[j] == b'"' {
+                out.push_str("\"\"");
+                j += 1;
+                while j < len {
+                    if bytes[j] == b'"' {
+                        let mut k = j + 1;
+                        let mut matched = 0;
+                        while matched < hashes && k < len && bytes[k] == b'#' {
+                            matched += 1;
+                            k += 1;
+                        }
+                        if matched == hashes {
+                            j = k;
+                            break;
+                        }
+                    }
+                    if bytes[j] == b'\n' {
+                        out.push('\n');
+                    }
+                    j += 1;
+                }
+                i = j;
+                continue;
+            }
+        }
+
+        // Normal string literal (and byte string b"...").
+        if bytes[i] == b'"' {
+            out.push_str("\"\"");
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    if bytes[i + 1] == b'\n' {
+                        out.push('\n');
+                    }
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                }
+                if bytes[i] == b'\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+            continue;
+        }
+
+        // Char literal (distinguished from lifetimes `'a` by a closing `'`).
+        if bytes[i] == b'\'' {
+            if i + 2 < len
+                && bytes[i + 1] != b'\\'
+                && bytes[i + 1] != b'\n'
+                && bytes[i + 2] == b'\''
+            {
+                out.push_str("''");
+                i += 3;
+                continue;
+            }
+            if i + 3 < len && bytes[i + 1] == b'\\' {
+                let mut j = i + 2;
+                while j < len && bytes[j] != b'\'' && bytes[j] != b'\n' {
+                    j += 1;
+                }
+                if j < len && bytes[j] == b'\'' {
+                    out.push_str("''");
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+
+        // Copy UTF-8 character verbatim.
+        let ch = src[i..].chars().next().expect("valid utf-8 boundary");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    out
+}
+
+fn code_lines(src: &str) -> Vec<(usize, String)> {
+    strip_comments_and_literals(src)
+        .lines()
+        .enumerate()
+        .map(|(idx, line)| (idx + 1, line.to_string()))
+        .collect()
+}
+
+/// True when `needle` occurs in `line` not immediately preceded by an
+/// identifier byte (`[A-Za-z0-9_]`).
+fn contains_word_prefix(line: &str, needle: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = line[start..].find(needle) {
+        let pos = start + rel;
+        if pos == 0 || !is_ident_byte(bytes[pos - 1]) {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
+}
+
+/// True when `ident` occurs in `line` bounded on both sides by non-ident bytes.
+fn contains_ident(line: &str, ident: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = line[start..].find(ident) {
+        let pos = start + rel;
+        let end = pos + ident.len();
+        let left_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let right_ok = end == bytes.len() || !is_ident_byte(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
+}
+
+/// True when `.<field>` occurs in `line` as a field read (bounded on the
+/// right by a non-ident byte, so `.sparse_mode` does not match `.sparse`).
+fn contains_field_access(line: &str, field: &str) -> bool {
+    let needle = format!(".{field}");
+    let bytes = line.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = line[start..].find(&needle) {
+        let pos = start + rel;
+        let end = pos + needle.len();
+        if end == bytes.len() || !is_ident_byte(bytes[end]) {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
+}
+
+/// Locate the 1-based `(start_line, end_line)` span of the single function
+/// whose header contains `header_needle` in `lines` (already stripped of
+/// comments and literals).
+fn fn_body_range(file: &str, lines: &[(usize, String)], header_needle: &str) -> (usize, usize) {
+    let starts: Vec<usize> = lines
+        .iter()
+        .filter(|(_, line)| contains_word_prefix(line, header_needle))
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(
+        starts.len(),
+        1,
+        "{file}: expected exactly one `{header_needle}` header, found {starts:?}"
+    );
+    let start_line = starts[0];
+
+    let mut depth = 0usize;
+    let mut opened = false;
+    for (line_no, line) in lines.iter().skip(start_line - 1) {
+        for ch in line.chars() {
+            match ch {
+                '{' => {
+                    depth += 1;
+                    opened = true;
+                }
+                '}' => {
+                    assert!(
+                        opened && depth > 0,
+                        "{file}:{line_no}: unbalanced `}}` while scanning `{header_needle}`"
+                    );
+                    depth -= 1;
+                    if depth == 0 {
+                        return (start_line, *line_no);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    panic!("{file}:{start_line}: `{header_needle}` never closed its body");
+}
+
+#[derive(Debug)]
+struct Hit {
+    file: String,
+    line: usize,
+    text: String,
+}
+
+fn scan_dir(sub_dir: &str, predicate: impl Fn(&str, usize, &str) -> bool) -> Vec<Hit> {
+    let root = manifest_dir().join(sub_dir);
+    let mut files = Vec::new();
+    collect_rs_files(&root, &mut files);
+    assert!(!files.is_empty(), "no .rs files found under {sub_dir}");
+
+    let mut hits = Vec::new();
+    for path in files {
+        let rel = rel_path(&path);
+        let raw =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel} unreadable: {e}"));
+        let stripped = code_lines(&raw);
+        let raw_lines: Vec<&str> = raw.lines().collect();
+        for (line_no, code) in stripped {
+            if predicate(&rel, line_no, &code) {
+                let text = raw_lines
+                    .get(line_no - 1)
+                    .copied()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                hits.push(Hit {
+                    file: rel.clone(),
+                    line: line_no,
+                    text,
+                });
+            }
+        }
+    }
+    hits
+}
+
+fn format_hits(hits: &[Hit]) -> String {
+    if hits.is_empty() {
+        return String::from("(none)");
+    }
+    hits.iter()
+        .map(|h| format!("  {}:{}: {}", h.file, h.line, h.text))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn read_code_lines(rel: &str) -> Vec<(usize, String)> {
+    let path = manifest_dir().join(rel);
+    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel} unreadable: {e}"));
+    code_lines(&raw)
+}
+
+#[test]
+fn scanner_self_check() {
+    let sample = r##"
+// fast_stores in a line comment
+/* table_len( in a /* nested */ block comment */
+fn demo() {
+    let s = "Instruction( { fast_stores";
+    let r = r#"table_reserve( }"#;
+    let c = '{';
+    self.emit_table_reserve(a, b, None);
+    self.emit(mint::table_reserve(a, b));
+}
+"##;
+    let lines = code_lines(sample);
+    assert!(
+        lines.iter().all(|(_, l)| !contains_ident(l, "fast_stores")),
+        "comments and strings must not match `fast_stores`"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|(_, l)| !contains_word_prefix(l, "table_len(")),
+        "nested block comments must not match `table_len(`"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|(_, l)| !contains_word_prefix(l, "Instruction(")),
+        "strings must not match `Instruction(`"
+    );
+    let raw_reserve_hits: Vec<usize> = lines
+        .iter()
+        .filter(|(_, l)| contains_word_prefix(l, "table_reserve("))
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(
+        raw_reserve_hits.len(),
+        1,
+        "word-prefixed `table_reserve(` must match mint call, not `emit_table_reserve(`"
+    );
+    assert!(
+        contains_field_access("let b = flags.sparse as u8;", "sparse")
+            && !contains_field_access("let b = flags.sparse_mode;", "sparse")
+            && !contains_field_access("NewFlags { sparse: true }", "sparse"),
+        "field access matcher must match `.sparse` and reject `.sparse_mode` and struct init"
+    );
+    let range = fn_body_range("<sample>", &lines, "fn demo(");
+    assert!(
+        range.0 < raw_reserve_hits[0] && raw_reserve_hits[0] < range.1,
+        "brace tracking must survive braces inside string and char literals: {range:?}"
+    );
+}
+
+#[test]
+fn seam_1_fast_stores_single_reader_in_choose_store_lane() {
+    let hits = scan_dir("src/lowerer", |_, _, line| {
+        contains_ident(line, "fast_stores")
+    });
+    assert_eq!(
+        hits.len(),
+        1,
+        "L7 law 5 / §9 seam 1: `fast_stores` in src/lowerer must appear on exactly 1 line:\n{}",
+        format_hits(&hits)
+    );
+    let hit = &hits[0];
+    assert_eq!(
+        hit.file, "src/lowerer/bridges.rs",
+        "the sole `fast_stores` reader must live in src/lowerer/bridges.rs, got {}:{}",
+        hit.file, hit.line
+    );
+    let bridge_lines = read_code_lines("src/lowerer/bridges.rs");
+    let (start, end) = fn_body_range(
+        "src/lowerer/bridges.rs",
+        &bridge_lines,
+        "fn choose_store_lane(",
+    );
+    assert!(
+        (start..=end).contains(&hit.line),
+        "the sole `fast_stores` read ({}:{}: {}) must be inside `choose_store_lane` ({start}..={end})",
+        hit.file,
+        hit.line,
+        hit.text
+    );
+
+    // No site outside `choose_store_lane` reads `elig.*` either.
+    let elig_outside = scan_dir("src/lowerer", |rel, line_no, line| {
+        contains_word_prefix(line, "elig.")
+            && !(rel == "src/lowerer/bridges.rs" && (start..=end).contains(&line_no))
+    });
+    assert!(
+        elig_outside.is_empty(),
+        "no site outside `choose_store_lane` may read `elig.*`:\n{}",
+        format_hits(&elig_outside)
+    );
+}
+
+#[test]
+fn seam_2_table_len_single_mint_in_lowerer() {
+    let hits = scan_dir("src/lowerer", |_, _, line| {
+        contains_word_prefix(line, "table_len(")
+    });
+    assert_eq!(
+        hits.len(),
+        1,
+        "L7 §9 seam 2: `table_len(` in src/lowerer must appear on exactly 1 line:\n{}",
+        format_hits(&hits)
+    );
+    let hit = &hits[0];
+    assert_eq!(
+        hit.file, "src/lowerer/impl_expr.rs",
+        "the sole `table_len(` mint must live in src/lowerer/impl_expr.rs, got {}:{}",
+        hit.file, hit.line
+    );
+    let expr_lines = read_code_lines("src/lowerer/impl_expr.rs");
+    let (start, end) = fn_body_range("src/lowerer/impl_expr.rs", &expr_lines, "fn lower_expr(");
+    assert!(
+        (start..=end).contains(&hit.line),
+        "the sole `table_len(` mint ({}:{}: {}) must be inside `lower_expr` ({start}..={end})",
+        hit.file,
+        hit.line,
+        hit.text
+    );
+}
+
+#[test]
+fn seam_3_new_flags_assembled_only_in_table_new() {
+    let hits = scan_dir("src", |_, _, line| {
+        contains_field_access(line, "contains_tables") || contains_field_access(line, "sparse")
+    });
+    assert_eq!(
+        hits.len(),
+        1,
+        "L7 law 6 / §9 seam 3: `NewFlags` bit reads (`flags.contains_tables` / `flags.sparse`) \
+         in src/ must appear on exactly 1 line:\n{}",
+        format_hits(&hits)
+    );
+    let hit = &hits[0];
+    assert_eq!(
+        hit.file, "src/ir/instr/bridges.rs",
+        "the sole `NewFlags` reader must live in src/ir/instr/bridges.rs, got {}:{}",
+        hit.file, hit.line
+    );
+    let bridge_lines = read_code_lines("src/ir/instr/bridges.rs");
+    let (start, end) = fn_body_range("src/ir/instr/bridges.rs", &bridge_lines, "fn table_new(");
+    assert!(
+        (start..=end).contains(&hit.line),
+        "the sole `NewFlags` read ({}:{}: {}) must be inside `table_new` ({start}..={end})",
+        hit.file,
+        hit.line,
+        hit.text
+    );
+}
+
+#[test]
+fn seam_4_table_reserve_single_bridge_and_callers() {
+    let mints = scan_dir("src/lowerer", |_, _, line| {
+        contains_word_prefix(line, "table_reserve(")
+            || contains_word_prefix(line, "table_reserve_widened(")
+    });
+    assert_eq!(
+        mints.len(),
+        2,
+        "L7 §9 seam 4: `table_reserve(` and `table_reserve_widened(` in src/lowerer must appear \
+         on exactly 2 lines (both inside `emit_table_reserve`):\n{}",
+        format_hits(&mints)
+    );
+    let bridge_lines = read_code_lines("src/lowerer/bridges.rs");
+    let (start, end) = fn_body_range(
+        "src/lowerer/bridges.rs",
+        &bridge_lines,
+        "fn emit_table_reserve(",
+    );
+    for hit in &mints {
+        assert_eq!(
+            hit.file, "src/lowerer/bridges.rs",
+            "reserve mint outside bridges.rs: {}:{}",
+            hit.file, hit.line
+        );
+        assert!(
+            (start..=end).contains(&hit.line),
+            "reserve mint ({}:{}: {}) must be inside `emit_table_reserve` ({start}..={end})",
+            hit.file,
+            hit.line,
+            hit.text
+        );
+    }
+
+    let callers = scan_dir("src/lowerer", |_, _, line| {
+        contains_word_prefix(line, "emit_table_reserve(")
+            && !contains_word_prefix(line, "fn emit_table_reserve(")
+    });
+    assert_eq!(
+        callers.len(),
+        5,
+        "L7 §9 seam 4: `emit_table_reserve(` must have exactly 5 callers in src/lowerer:\n{}",
+        format_hits(&callers)
+    );
+}
+
+#[test]
+fn seal_instruction_constructed_only_in_ir_bridges() {
+    let outside = scan_dir("src", |rel, _, line| {
+        if rel == "src/ir/instr/bridges.rs" {
+            return false;
+        }
+        if !contains_word_prefix(line, "Instruction(") {
+            return false;
+        }
+        // The newtype declaration itself in `src/ir/instr.rs`.
+        !(rel == "src/ir/instr.rs" && line.contains("pub struct Instruction("))
+    });
+    assert_eq!(
+        outside.len(),
+        0,
+        "L7 law 4: `Instruction(` outside src/ir/instr/bridges.rs must be 0:\n{}",
+        format_hits(&outside)
+    );
+
+    let inside = scan_dir("src/ir/instr", |rel, _, line| {
+        rel == "src/ir/instr/bridges.rs" && contains_word_prefix(line, "Instruction(")
+    });
+    assert!(
+        !inside.is_empty(),
+        "expected `Instruction(` mints inside src/ir/instr/bridges.rs"
+    );
+}

@@ -16,15 +16,21 @@
 //! alone: the value's register is checked against the table's elem
 //! under the repr law, `StoreAttrs::of` decides the ownership face by
 //! the elem face, and the nine callers keep their calls.
+//!
+//! The lane decision (7.5, law 5) lives here beside the store's one
+//! mint: `choose_store_lane` is the sole reader of the walk's
+//! fast-store facts below the walk, returning `StoreLane::Fast` with
+//! its proof or `StoreLane::Checked`.
 
 use super::{IrLowerer, LowerError};
 
+use crate::ast::NodeId;
 use crate::ir::bridges as mint;
 use crate::ir::{
     Any, AnyReg, Bool, Byte, CellRepr, CellTy, CmpRepr, Float, Instruction, Int, NumRepr, Ptr, Reg,
     StoreAttrs, TableKey, Terminator, TypedReg,
 };
-use crate::shape::{LayoutVerdict, Ty};
+use crate::shape::{KeyShape, LayoutVerdict, ShapeFacts, Ty};
 
 /// The mints, under the bridge layer's own name: the impl files write
 /// `bridges::<mint>` and never meet a payload enum or an `Instr`.
@@ -240,10 +246,11 @@ impl IrLowerer<'_> {
         E::any(Reg::new(target))
     }
 
-    /// One reserve seam, raw or widened. The widened form hands the
-    /// bound and the offset to the runtime separately: the sum is the
-    /// runtime's checked add, so an overflowing widening aborts loud
-    /// instead of skipping the reserve the fast stores trust.
+    /// [fast-lane] One reserve seam, raw or widened. The widened form
+    /// hands the bound and the offset to the runtime separately: the
+    /// sum is the runtime's checked add, so an overflowing widening
+    /// aborts loud instead of skipping the reserve the fast stores
+    /// trust.
     pub(super) fn emit_table_reserve(
         &mut self,
         table: Reg<Ptr>,
@@ -274,8 +281,8 @@ impl IrLowerer<'_> {
         Ok(())
     }
 
-    /// The one store, admitted-key lane. The same face law as
-    /// `table_set`; `layout` is the walk's verdict and the
+    /// [fast-lane] The one store, admitted-key lane. The same face law
+    /// as `table_set`; `layout` is the walk's verdict and the
     /// continuation block is numbered here, before the mint, and
     /// becomes the current block after it (law 2's block order).
     pub(super) fn table_set_fast(
@@ -310,6 +317,49 @@ impl IrLowerer<'_> {
         } else {
             float_of(reg)
         }
+    }
+}
+
+/// [fast-lane] The lane one store takes — a decision, never a
+/// condition somewhere else (law 5).
+#[derive(Clone, Copy)]
+pub(super) enum StoreLane {
+    /// The admitted-key lane: the walk proved an envelope.
+    Fast(FastProof),
+    /// The checked lane: the runtime's own bounds and ownership.
+    Checked,
+}
+
+/// [fast-lane] The evidence the walk minted for one fast store.
+/// One variant per admission law — a new law is a new variant.
+#[derive(Clone, Copy)]
+pub(super) enum FastProof {
+    /// The store's key lands at or after zero inside a reserve the
+    /// loop minted: the pre-header reserve of an enclosing plan
+    /// (`row_reserve == false`) or the row's own (`true`).
+    ReserveEnvelope {
+        loop_id: NodeId,
+        row_reserve: bool,
+        key: KeyShape,
+    },
+}
+
+/// [fast-lane] The one reader of the walk's fast-store facts below
+/// the walk (law 5).
+pub(super) fn choose_store_lane(facts: &ShapeFacts, stmt: NodeId) -> StoreLane {
+    match facts.fast_stores.get(&stmt) {
+        Some(elig) => match elig.key {
+            // No wildcard: a new key shape the walk learns fails
+            // here until it justifies itself or takes `Checked`.
+            KeyShape::Guard | KeyShape::GuardOffset(_) => {
+                StoreLane::Fast(FastProof::ReserveEnvelope {
+                    loop_id: elig.loop_id,
+                    row_reserve: elig.row_reserve,
+                    key: elig.key,
+                })
+            }
+        },
+        None => StoreLane::Checked,
     }
 }
 

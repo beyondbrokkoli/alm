@@ -65,7 +65,6 @@ pub struct FastStoreElig {
     /// expression and never branches on the shape; it travels with the
     /// fact so key-shape extensions stay walk-side, where the proof
     /// obligations live.
-    #[allow(dead_code)]
     pub key: KeyShape,
     /// The claim is the nested-row kind: the store's table register is
     /// a fresh row, so the row's own reserve rides this store instead

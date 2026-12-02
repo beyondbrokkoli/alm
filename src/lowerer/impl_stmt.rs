@@ -1,3 +1,4 @@
+use super::bridges::{FastProof, StoreLane, choose_store_lane};
 use super::collectors::{as_ident, find_moved_names, find_mutated_vars};
 use super::*;
 
@@ -196,16 +197,19 @@ impl<'a> IrLowerer<'a> {
                 let t_reg = ptr_of(t_any)?;
                 let key = self.lower_index_key(key)?;
 
-                let elig = self.shape.fast_stores.get(&stmt.id());
+                let lane = choose_store_lane(self.shape, stmt.id());
 
-                if let Some(elig) = elig
-                    && elig.row_reserve
+                if let StoreLane::Fast(FastProof::ReserveEnvelope {
+                    loop_id,
+                    row_reserve: true,
+                    ..
+                }) = lane
                 {
                     let (bound, offset) = self
                         .reserves
                         .iter()
                         .rev()
-                        .find(|r| r.loop_id == elig.loop_id)
+                        .find(|r| r.loop_id == loop_id)
                         .map(|r| (r.bound, r.offset))
                         .expect(
                             "a nested-row store's loop is active — the walk \
@@ -249,18 +253,19 @@ impl<'a> IrLowerer<'a> {
                     }
                 }
 
-                if elig.is_some() {
-                    let TableKey::Int(k) = key else {
-                        panic!(
-                            "a fast-store fact rides a non-integer key — \
-                             the walk mints the fact only for guard-shaped \
-                             keys, which lower to the integer lane"
-                        );
-                    };
-                    let layout = self.lookup_layout_for(obj)?;
-                    self.table_set_fast(t_reg, k, v_reg, &store_elem, layout)?;
-                } else {
-                    self.table_set(t_reg, key, v_reg, &store_elem)?;
+                match lane {
+                    StoreLane::Fast(FastProof::ReserveEnvelope { key: shape, .. }) => {
+                        let TableKey::Int(k) = key else {
+                            panic!(
+                                "a fast-store fact rides a non-integer key — \
+                                 the walk proved {shape:?}, which lowers to \
+                                 the integer lane"
+                            );
+                        };
+                        let layout = self.lookup_layout_for(obj)?;
+                        self.table_set_fast(t_reg, k, v_reg, &store_elem, layout)?;
+                    }
+                    StoreLane::Checked => self.table_set(t_reg, key, v_reg, &store_elem)?,
                 }
 
                 self.null_moves_of(stmt)?;
