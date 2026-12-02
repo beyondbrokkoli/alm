@@ -38,6 +38,10 @@ pub struct AlmTable {
     pub mode: TableMode,
     pub contains_tables: u8,
     pub elem_kind: u8,
+    /// [len-run] The virtualized unary len's policy, decoded from the
+    /// flags byte at mint time — the padding byte at offset 35, no
+    /// global anywhere.
+    pub len_policy: LenPolicy,
     pub sparse_map: *mut HashMap<i64, u128>,
     pub border: i64,
 }
@@ -67,6 +71,7 @@ const _: () = {
         mode == alm_abi::ALM_TABLE_MODE_OFFSET,
         contains_tables == alm_abi::ALM_TABLE_CONTAINS_TABLES_OFFSET,
         elem_kind == alm_abi::ALM_TABLE_ELEM_KIND_OFFSET,
+        len_policy == alm_abi::ALM_TABLE_LEN_POLICY_OFFSET,
         sparse_map == alm_abi::ALM_TABLE_SPARSE_MAP_OFFSET,
         border == alm_abi::ALM_TABLE_BORDER_OFFSET,
     }

@@ -24,6 +24,7 @@
 
 use super::{IrLowerer, LowerError};
 
+use crate::abi::LenPolicy;
 use crate::ast::NodeId;
 use crate::ir::bridges as mint;
 use crate::ir::{
@@ -31,6 +32,7 @@ use crate::ir::{
     StoreAttrs, TableKey, Terminator, TypedReg,
 };
 use crate::shape::{KeyShape, LayoutVerdict, ShapeFacts, Ty};
+use crate::surface::{LenMode, Surface};
 
 /// The mints, under the bridge layer's own name: the impl files write
 /// `bridges::<mint>` and never meet a payload enum or an `Instr`.
@@ -346,19 +348,75 @@ pub(super) enum FastProof {
 
 /// [fast-lane] The one reader of the walk's fast-store facts below
 /// the walk (law 5).
-pub(super) fn choose_store_lane(facts: &ShapeFacts, stmt: NodeId) -> StoreLane {
+/// [len-run] Proof-selected length strategy for a table site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LenWitness {
+    /// `--len=reserve` default OR proven `prefix-run{1..n}` fill:
+    /// the table uses `LenPolicy::Reserve` and keeps
+    /// `StoreLane::Fast` raw GEPs untouched — the reserve border is
+    /// the run's own span, so `#t` keeps the answer the program
+    /// pinned.
+    Stamp,
+    /// Unproven table under `--len=run`: minted with
+    /// `LenPolicy::RunBase0/1`; reserves skip border stamping, and
+    /// the checked stores maintain the contiguous run border.
+    Policy(LenPolicy),
+}
+
+/// [len-run] The one witness mint (seam 7's chokepoint): the surface's
+/// len law decides, and under the run law the site's own proof keeps
+/// the reserve contract only for a proven `prefix-run{1..n}` fill —
+/// dense, one tight-envelope claim contiguous from physical 0 (the
+/// entry lands at the base), no break, one writer group. The tight
+/// envelope makes the reserve border the run's own span.
+pub(super) fn choose_len(facts: &ShapeFacts, site: Option<usize>, surface: &Surface) -> LenWitness {
+    if surface.len_mode() == LenMode::Reserve {
+        return LenWitness::Stamp;
+    }
+    let policy = if surface.index_base() == 1 {
+        LenPolicy::RunBase1
+    } else {
+        LenPolicy::RunBase0
+    };
+    let proven = (|| {
+        let site = site?;
+        if facts.layouts.get(site) != Some(&LayoutVerdict::Dense) {
+            return None;
+        }
+        let name = facts.site_names.get(&site)?;
+        let proof = facts.fill_proofs.get(name)?;
+        proof.is_prefix_run().then_some(())
+    })();
+    if proven.is_some() {
+        LenWitness::Stamp
+    } else {
+        LenWitness::Policy(policy)
+    }
+}
+
+pub(super) fn choose_store_lane(facts: &ShapeFacts, stmt: NodeId, target: LenPolicy) -> StoreLane {
     match facts.fast_stores.get(&stmt) {
-        Some(elig) => match elig.key {
-            // No wildcard: a new key shape the walk learns fails
-            // here until it justifies itself or takes `Checked`.
-            KeyShape::Guard | KeyShape::GuardOffset(_) => {
-                StoreLane::Fast(FastProof::ReserveEnvelope {
-                    loop_id: elig.loop_id,
-                    row_reserve: elig.row_reserve,
-                    key: elig.key,
-                })
+        Some(elig) => {
+            // [len-run] An unproven table under the run law takes the
+            // checked face: its stores must stamp the contiguous run
+            // border, and the fast lane's raw GEP stamps nothing. The
+            // target's live policy is the witness's policy — the same
+            // mint the creation site chose.
+            if matches!(target, LenPolicy::RunBase0 | LenPolicy::RunBase1) {
+                return StoreLane::Checked;
             }
-        },
+            match elig.key {
+                // No wildcard: a new key shape the walk learns fails
+                // here until it justifies itself or takes `Checked`.
+                KeyShape::Guard | KeyShape::GuardOffset(_) => {
+                    StoreLane::Fast(FastProof::ReserveEnvelope {
+                        loop_id: elig.loop_id,
+                        row_reserve: elig.row_reserve,
+                        key: elig.key,
+                    })
+                }
+            }
+        }
         None => StoreLane::Checked,
     }
 }

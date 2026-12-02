@@ -53,6 +53,30 @@ pub enum KeyShape {
 /// minted at exactly one chokepoint (`claim_store` under
 /// `mint_fast_lane`), read by the statement's `NodeId`, re-derived
 /// nowhere. The lowerer (L7) reads it behind `choose_store_lane`.
+/// [len-run] One fill claim's prefix-run proof (the fast lane's own
+/// soundness facts, read back by the lowerer's witness mint).
+#[derive(Debug, Clone, Copy)]
+pub struct FillProof {
+    /// Every minted store's first iteration lands at physical 0
+    /// (`entry_lb + k == 0`): the run's first lua key is the base's
+    /// own `1`, and the tight envelope's reserve border is the run's
+    /// own span.
+    pub starts_at_phys_zero: bool,
+    /// The fill loop breaks nowhere, so every admitted trip runs.
+    pub no_break: bool,
+    /// The name rides exactly one claim and never stored a row.
+    pub sole_writer: bool,
+    /// The claim's stores are scalar (non-row) — a row claim reclaims.
+    pub scalar: bool,
+}
+
+impl FillProof {
+    /// The proven `prefix-run{1..n}` fill: every condition together.
+    pub fn is_prefix_run(&self) -> bool {
+        self.starts_at_phys_zero && self.no_break && self.sole_writer && self.scalar
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FastStoreElig {
     pub loop_id: NodeId,
@@ -251,6 +275,17 @@ pub struct ShapeFacts {
     /// `choose_store_lane`.
     pub fast_stores: BTreeMap<NodeId, FastStoreElig>,
     pub reserve_plans: BTreeMap<NodeId, ReservePlan>,
+    /// [len-run] The fast lane's prefix-run proofs, per table name: a
+    /// claim whose admitted stores form a contiguous run from physical
+    /// 0, in a break-free loop, riding one writer group and a scalar
+    /// face, is a proven `prefix-run{1..n}` fill — the reserve border
+    /// is the run's own span, so the site keeps the reserve contract
+    /// under `--len=run` byte-identically.
+    pub fill_proofs: BTreeMap<String, FillProof>,
+    /// [len-run] A table site's bound name, minted at the binding —
+    /// the bridge between the site-scoped seam (`choose_len`) and the
+    /// name-scoped fill proofs.
+    pub site_names: BTreeMap<usize, String>,
     pub stored_ctor_parents: BTreeSet<usize>,
     pub substitutions: BTreeMap<usize, Ty>,
     pub row_reads: BTreeMap<usize, (String, usize)>,

@@ -75,6 +75,7 @@ impl Checker {
             local_types: BTreeMap::new(),
             bare_sites: BTreeMap::new(),
             boundary_elem: None,
+            site_names: BTreeMap::new(),
             diagnostics: Vec::new(),
             stmt_position_call: false,
         }
@@ -392,6 +393,7 @@ impl Checker {
             ffi_mints,
             instances,
             boundary_elem,
+            site_names,
             diagnostics,
             ctx,
             ..
@@ -409,6 +411,7 @@ impl Checker {
             ffi_mints,
             instances,
             boundary_elem,
+            site_names,
             diagnostics,
         }
     }

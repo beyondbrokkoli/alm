@@ -816,6 +816,7 @@ const SKELETON_SYMBOLS: &[&str] = &[
     "alm_tbl_get_any_skey",
     "alm_tbl_get_skey",
     "alm_tbl_len",
+    "alm_tbl_border_set",
     "alm_tbl_new",
     "alm_tbl_reserve",
     "alm_tbl_reserve_widened",
@@ -1568,6 +1569,8 @@ fn def_reg(instr: &Instruction) -> Option<RegId> {
         | Instr::TableFreeExcept { .. }
         | Instr::FfiCall { .. }
         | Instr::Print { .. } => None,
+        // [len-run] The ctor's positional stamp mints no cell seams.
+        &Instr::TableBorderSet { .. } => None,
     }
 }
 
@@ -2055,6 +2058,11 @@ impl Emitter<'_> {
                     self.call("alm_tbl_free_except_n", None, operands);
                 }
             }
+            Instr::TableBorderSet { target, count } => self.call(
+                "alm_tbl_border_set",
+                None,
+                vec![self.op(target.id), format!("{count}")],
+            ),
             Instr::TableReserve { table, bound } => self.call(
                 "alm_tbl_reserve",
                 None,

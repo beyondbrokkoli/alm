@@ -1,17 +1,11 @@
--- FLAGS: --index-base=1
+-- FLAGS: --index-base=1 --len=run
 -- EXPECT: 1
 -- EXPECT: 0
 -- EXPECT: 2
--- XFAIL: judge_divergence_audit/reserve-border — #t reports the
--- reserve (the shifted sparse threshold stays dense); the judge
--- reports the border (0 — t[1] is nil). Flip with the # border law
--- (len_runtime_border, len_sparse_ctor_border).
--- The sparse/bounds thresholds compare physical values: user key
--- 100001 shifts to physical 100000, exactly SPARSE_THRESHOLD, which
--- stays dense -- a reader missing the shift would join the sparse
--- verdict and the border would not read 100001. The offset fill
--- (t[i + 1], physical offset 0) then rides the lane and lands 2 at
--- user key 3.
+-- Landed by 13.x1 (--len=run): the run border is the contiguous
+-- prefix; every EXPECT line matches the LuaJIT judge verbatim
+-- (LuaJIT 2.1.1795119671). The old pin recorded the declared
+-- reserve-border divergence; the envelope retired with the law.
 local t = {}
 t[50000*2+1] = 1
 print(t[100001])

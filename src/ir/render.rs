@@ -330,6 +330,9 @@ fn write_instr(
         Instr::Not { target, source } => {
             let _ = writeln!(out, "  %v{} = not %v{}", target.id, source.id);
         }
+        Instr::TableBorderSet { target, count } => {
+            let _ = writeln!(out, "  table-border-set %v{}, {count}", target.id);
+        }
         Instr::TableNew {
             target,
             elem,

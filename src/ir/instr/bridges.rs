@@ -23,6 +23,7 @@
 //! numbers nothing and emits nothing. It returns one instruction for
 //! the `emit` chokepoint to record.
 use super::{Instr, Instruction};
+use crate::abi::{LenPolicy, TABLE_FLAG_BASE1, TABLE_FLAG_LEN_RUN};
 use crate::ir::cell::{
     CellRepr, CmpRepr, MoveRegs, NewFlags, NumRepr, PackRegs, PhiRegs, PhiRepr, StoreAttrs,
     TableKey,
@@ -303,12 +304,26 @@ pub fn phi_push(instr: &mut Instruction, target: RegId, block: BlockId, reg: Any
 /// from `elem`, and `alm_tbl_new` reads the whole byte once
 /// (`M:rt.rs:255–258`). The census's seen bytes do not move.
 pub fn table_new(target: Reg<Ptr>, elem: Ty, flags: NewFlags) -> Instruction {
-    let byte = ((flags.contains_tables as u8) << 7) | (flags.sparse as u8);
+    // [len-run] The policy rides the flags byte's free lane (bits 4-6);
+    // under `LenPolicy::Reserve` the byte is untouched, so every
+    // reserve-mode artifact stays byte-identical.
+    let mut byte = ((flags.contains_tables as u8) << 7) | (flags.sparse as u8);
+    byte |= match flags.len_policy {
+        LenPolicy::Reserve => 0,
+        LenPolicy::RunBase0 => TABLE_FLAG_LEN_RUN,
+        LenPolicy::RunBase1 => TABLE_FLAG_LEN_RUN | TABLE_FLAG_BASE1,
+    };
     Instruction(Instr::TableNew {
         target,
         elem,
         flags: byte,
     })
+}
+
+/// [len-run] The ctor's positional stamp — the one additive face the
+/// run law needs for constructors with positional entries.
+pub fn table_border_set(target: Reg<Ptr>, count: i64) -> Instruction {
+    Instruction(Instr::TableBorderSet { target, count })
 }
 
 /// A checked load: the target register's repr names the lane.

@@ -30,7 +30,10 @@ fn flags_of(text: &str) -> Vec<String> {
 fn explicit_surface(flags: &[String]) -> Surface {
     let mut surface = Surface::default();
     for word in flags {
-        if word.starts_with("--index-base=") || word.starts_with("--for-limit=") {
+        if word.starts_with("--index-base=")
+            || word.starts_with("--for-limit=")
+            || word.starts_with("--len=")
+        {
             Flag::parse(word)
                 .expect("a corpus surface flag")
                 .apply(&mut surface);
@@ -104,7 +107,12 @@ fn compat_presets_are_byte_identical_to_their_explicit_flags() {
 
         if has_base1 && has_inclusive {
             both += 1;
-            let explicit = explicit_surface(&flags);
+            // The preset's full explicit spelling: the case's own flags
+            // plus the preset's len law — `--compat=lua5.4` expands to
+            // `--index-base=1 --for-limit=inclusive --len=run`, and the
+            // pin's explicit side carries the same three toggles.
+            let mut explicit = explicit_surface(&flags);
+            Flag::parse("--len=run").unwrap().apply(&mut explicit);
             let golden =
                 compile_locked(&case, &text, &explicit, standalone, module_root.as_deref());
             for name in ["lua5.4", "luajit"] {

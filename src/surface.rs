@@ -7,6 +7,7 @@
 pub struct Surface {
     pub(crate) index_base: i64,
     pub(crate) for_limit_inclusive: bool,
+    pub(crate) len_mode: LenMode,
 }
 
 impl Surface {
@@ -22,16 +23,36 @@ impl Surface {
     pub fn for_limit_inclusive(&self) -> bool {
         self.for_limit_inclusive
     }
+
+    /// [len-run] The surface's len law: the reserve stamp, or the run
+    /// border. Read at the lowerer's one witness chokepoint only.
+    pub fn len_mode(&self) -> LenMode {
+        self.len_mode
+    }
 }
 
 /// [surface] One command-line toggle. The flag loop folds these into a
 /// `Surface`; a new toggle is a new variant and every consumer decides.
+/// [len-run] The virtualized unary len's surface mode: the default
+/// reserve law, or the run law whose `#t` answers the contiguous
+/// prefix.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LenMode {
+    /// `#t` reports the reserve's stamp (the default).
+    #[default]
+    Reserve,
+    /// `#t` reports the contiguous run border.
+    Run,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flag {
     /// [index-base] `--index-base=0|1` — strictly a toggle.
     IndexBase(i64),
     /// [for-limit] `--for-limit=exclusive|inclusive`.
     ForLimitInclusive(bool),
+    /// [len-run] `--len=reserve|run`.
+    LenMode(LenMode),
 }
 
 impl Flag {
@@ -58,6 +79,15 @@ impl Flag {
                      the value is a declared surface, not a number)"
                 )),
             }
+        } else if let Some(raw) = word.strip_prefix("--len=") {
+            match raw {
+                "reserve" => Ok(Flag::LenMode(LenMode::Reserve)),
+                "run" => Ok(Flag::LenMode(LenMode::Run)),
+                _ => Err(format!(
+                    "alm compiler error: --len must be 'reserve' or 'run', got '{raw}' \
+                     (the value is a declared surface, not a number)"
+                )),
+            }
         } else {
             Err(format!(
                 "alm compiler error: Unknown flag '{word}'. Flags must come before the source file."
@@ -70,6 +100,7 @@ impl Flag {
         match self {
             Flag::IndexBase(base) => surface.index_base = base,
             Flag::ForLimitInclusive(inclusive) => surface.for_limit_inclusive = inclusive,
+            Flag::LenMode(mode) => surface.len_mode = mode,
         }
     }
 }
@@ -135,8 +166,8 @@ mod tests {
         // which L3 parses as pipeline configuration — the wording law
         // itself is unchanged.)
         assert_eq!(
-            Flag::parse("--len=run").unwrap_err(),
-            "alm compiler error: Unknown flag '--len=run'. \
+            Flag::parse("--unknown-toggle=foo").unwrap_err(),
+            "alm compiler error: Unknown flag '--unknown-toggle=foo'. \
              Flags must come before the source file."
         );
     }

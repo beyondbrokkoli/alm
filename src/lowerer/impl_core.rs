@@ -25,6 +25,7 @@ impl<'a> IrLowerer<'a> {
             event_cursor: BTreeMap::new(),
             env_memos: Vec::new(),
             env_regs: Vec::new(),
+            reg_len_policies: BTreeMap::new(),
             binding_cells: BTreeMap::new(),
             fn_frames: Vec::new(),
             captured: shape
@@ -514,6 +515,9 @@ impl<'a> IrLowerer<'a> {
             let flags = NewFlags {
                 sparse: false,
                 contains_tables: matches!(ty, Ty::Tbl(_)),
+                // A binding box is not a script-visible table: the
+                // reserve law governs it whatever the surface says.
+                len_policy: LenPolicy::Reserve,
             };
             self.emit(bridges::table_new(box_reg, ty.clone(), flags));
             let idx = self.next_reg();

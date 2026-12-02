@@ -509,3 +509,64 @@ mod free_except_tests {
         );
     }
 }
+
+/// [len-run] The run law's border extension, pinned at the faces: an
+/// in-order lua key extends the border by one, holes and re-stores
+/// hold it still, and the Reserve law is untouched.
+#[test]
+fn run_law_border_extension_rules() {
+    use crate::rt::{alm_tbl_border_set, alm_tbl_len, alm_tbl_new, alm_tbl_reserve, alm_tbl_set};
+    use alm_abi::{TABLE_FLAG_BASE1, TABLE_FLAG_LEN_RUN};
+
+    // A u64 cell through the byte-pointer face: the value's address
+    // rides a local binding (addr_of! needs an lvalue).
+    unsafe fn put_u64(t: *mut AlmTable, i: i64, v: u64) {
+        let cell = v;
+        unsafe { alm_tbl_set(t, i, ptr::addr_of!(cell).cast()) };
+    }
+
+    // Reserve (default, flags 0): every store stamps max(index + 1).
+    let t = unsafe { alm_tbl_new(8, 0) };
+    unsafe { put_u64(t, 0, 7) };
+    unsafe { put_u64(t, 5, 7) };
+    assert_eq!(unsafe { alm_tbl_len(t) }, 6, "Reserve stamps max(index+1)");
+    unsafe { alm_tbl_free(t) };
+
+    // RunBase1: in-order lua keys extend; holes and re-stores hold.
+    let t = unsafe { alm_tbl_new(8, TABLE_FLAG_LEN_RUN | TABLE_FLAG_BASE1) };
+    unsafe { put_u64(t, 0, 1) }; // lua 1 == border + 1 -> border 1
+    unsafe { put_u64(t, 1, 2) }; // lua 2 -> border 2
+    assert_eq!(unsafe { alm_tbl_len(t) }, 2);
+    unsafe { put_u64(t, 1, 2) }; // re-store at the border: holds
+    assert_eq!(unsafe { alm_tbl_len(t) }, 2, "a re-store never extends");
+    unsafe { put_u64(t, 7, 9) }; // lua 8: a hole holds the border
+    assert_eq!(unsafe { alm_tbl_len(t) }, 2, "a hole never extends");
+    unsafe { put_u64(t, 2, 3) }; // lua 3 closes the hole
+    assert_eq!(unsafe { alm_tbl_len(t) }, 3);
+    unsafe { put_u64(t, -1, 0) }; // negative keys never stamp
+    assert_eq!(unsafe { alm_tbl_len(t) }, 3);
+    // Reserves stamp nothing under the run law.
+    unsafe { alm_tbl_reserve(t, 500) };
+    assert_eq!(
+        unsafe { alm_tbl_len(t) },
+        3,
+        "a run-law reserve never stamps"
+    );
+    unsafe { alm_tbl_free(t) };
+
+    // RunBase0: the lua key is the physical index.
+    let t = unsafe { alm_tbl_new(8, TABLE_FLAG_LEN_RUN) };
+    unsafe { put_u64(t, 0, 1) }; // lua 0: never extends
+    assert_eq!(unsafe { alm_tbl_len(t) }, 0);
+    unsafe { put_u64(t, 1, 2) }; // lua 1 == border + 1 -> border 1
+    unsafe { put_u64(t, 2, 3) }; // -> border 2
+    assert_eq!(unsafe { alm_tbl_len(t) }, 2);
+    unsafe { alm_tbl_free(t) };
+
+    // The ctor's positional stamp: monotone, one additive face.
+    let t = unsafe { alm_tbl_new(8, TABLE_FLAG_LEN_RUN | TABLE_FLAG_BASE1) };
+    unsafe { alm_tbl_border_set(t, 4) };
+    unsafe { alm_tbl_border_set(t, 2) };
+    assert_eq!(unsafe { alm_tbl_len(t) }, 4, "border_set is monotone");
+    unsafe { alm_tbl_free(t) };
+}

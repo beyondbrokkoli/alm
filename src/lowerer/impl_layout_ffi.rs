@@ -127,14 +127,32 @@ impl<'a> IrLowerer<'a> {
                         "a checker-accepted ffi.new carries its mint fact — \
                          elem and capacity recorded at the choke point",
                     );
+                // [len-run] An ffi.new mint is a script-visible table:
+                // the same one witness mint decides its policy.
+                let len_witness = bridges::choose_len(
+                    self.shape,
+                    self.shape.sites.get(&call.id()).copied(),
+                    self.surface,
+                );
                 self.emit(bridges::table_new(
                     Reg::new(reg),
                     elem.clone(),
                     NewFlags {
                         sparse: false,
                         contains_tables: false,
+                        len_policy: match len_witness {
+                            bridges::LenWitness::Stamp => LenPolicy::Reserve,
+                            bridges::LenWitness::Policy(p) => p,
+                        },
                     },
                 ));
+                self.reg_len_policies.insert(
+                    reg,
+                    match len_witness {
+                        bridges::LenWitness::Stamp => LenPolicy::Reserve,
+                        bridges::LenWitness::Policy(p) => p,
+                    },
+                );
                 let cap_reg = self.next_reg();
                 self.emit(bridges::load_int(Reg::new(cap_reg), capacity));
                 self.emit_table_reserve(Reg::new(reg), Reg::new(cap_reg), None);

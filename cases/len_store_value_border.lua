@@ -1,7 +1,9 @@
 -- EXPECT: 0
--- XFAIL: judge_divergence_audit/reserve-border — #s reports the
--- reserve (1 for the key-0 store); the judge reports the border (0),
--- so t[0] answers 0. Flip with the # border law.
+-- FLAGS: --len=run
+-- Landed by 13.x1 (--len=run): the run border is the contiguous
+-- prefix; every EXPECT line matches the LuaJIT judge verbatim
+-- (LuaJIT 2.1.1795119671). The old pin recorded the declared
+-- reserve-border divergence; the envelope retired with the law.
 local s = {}
 s[0] = 7
 local t = {}

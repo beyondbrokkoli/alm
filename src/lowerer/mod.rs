@@ -11,6 +11,7 @@
 
 mod bridges;
 
+use crate::abi::LenPolicy;
 use crate::ast::{BinOp, CtorKey, Expr, NodeId, Stmt, UnOp};
 use crate::diag::Diagnostic;
 use crate::ir::{
@@ -136,6 +137,9 @@ pub struct IrLowerer<'a> {
     event_cursor: BTreeMap<(InstanceId, NodeId), usize>,
     env_memos: Vec<EnvMemo>,
     env_regs: Vec<Reg<Ptr>>,
+    /// [len-run] The live table policy per table register — minted at
+    /// the creation sites, read at the store's lane decision.
+    reg_len_policies: BTreeMap<u32, LenPolicy>,
     /// THE one box cell per captured binding, minted at its
     /// declaration — the judge's one-box model: "boxes once at
     /// declaration, every access goes through the one cell". Every env

@@ -626,3 +626,60 @@ fn seam_6_rt_abi_registry_is_one_table_and_one_head() {
     );
     assert_eq!(heads[0].file, "src/backend/mod.rs");
 }
+
+/// [len-run] The witness's one-mint law: `choose_len` is minted once
+/// (in the lowerer's bridges), read only at the two creation sites,
+/// and the run law's border writer is the one `stamp_border` helper
+/// beside the ctor's `alm_tbl_border_set` face.
+#[test]
+fn seam_7_len_witness_single_mint() {
+    let defs = scan_dir("src", |_, _, line| {
+        contains_word_prefix(line, "fn choose_len")
+    });
+    assert_eq!(
+        defs.len(),
+        1,
+        "`choose_len` must be minted exactly once:\n{}",
+        format_hits(&defs)
+    );
+    assert_eq!(
+        defs[0].file, "src/lowerer/bridges.rs",
+        "the witness mint must live in the lowerer's bridges, got {}:{}",
+        defs[0].file, defs[0].line
+    );
+    let callers = scan_dir("src", |_, _, line| {
+        contains_ident(line, "choose_len") && !contains_word_prefix(line, "fn choose_len")
+    });
+    let files: Vec<String> = callers.iter().map(|h| h.file.clone()).collect();
+    assert_eq!(
+        files,
+        vec![
+            "src/lowerer/impl_expr.rs".to_string(),
+            "src/lowerer/impl_layout_ffi.rs".to_string(),
+        ],
+        "the witness is read only at the two table-creation sites:\n{}",
+        format_hits(&callers)
+    );
+    let stamp_writers = scan_dir("crates/alm-rt/src", |_, _, line| {
+        (contains_ident(line, "tbl.border") || contains_ident(line, "t.border"))
+            && (line.contains("= ") || line.contains("> "))
+            && !line.trim_start().starts_with("//")
+    });
+    // The exact border-writer census: the reserve arm (2 lines), the
+    // three stamp_border arms (6), and `alm_tbl_border_set` (2) — every
+    // writer inside the runtime's one law file, none elsewhere.
+    assert_eq!(
+        stamp_writers.len(),
+        10,
+        "the run law's border writers are exactly the runtime's own law \
+         sites (the reserve arm, stamp_border's three arms, border_set):\n{}",
+        format_hits(&stamp_writers)
+    );
+    assert!(
+        stamp_writers
+            .iter()
+            .all(|h| h.file == "crates/alm-rt/src/rt/table.rs"),
+        "every border writer must live in the runtime's table law file:\n{}",
+        format_hits(&stamp_writers)
+    );
+}

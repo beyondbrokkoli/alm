@@ -130,6 +130,15 @@ pub enum Instr {
         /// bridge, and `alm_tbl_new` reads it as is (law 6).
         flags: u8,
     },
+    /// [len-run] The ctor's positional stamp: under the run law the
+    /// border is the contiguous prefix, and a ctor's positional entries
+    /// are that prefix's opening length. One additive face — no `_b`
+    /// store twins, no `_ns` reserve twins (the reserves skip stamping
+    /// in the runtime's own policy arm).
+    TableBorderSet {
+        target: Reg<Ptr>,
+        count: i64,
+    },
     TableGet(CellGet),
     TableReserve {
         table: Reg<Ptr>,

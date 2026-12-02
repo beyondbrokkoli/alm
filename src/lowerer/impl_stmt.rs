@@ -197,7 +197,16 @@ impl<'a> IrLowerer<'a> {
                 let t_reg = ptr_of(t_any)?;
                 let key = self.lower_index_key(key)?;
 
-                let lane = choose_store_lane(self.shape, stmt.id());
+                // [len-run] The target's live policy is the witness's
+                // policy — minted at the creation site, keyed by the
+                // table's own register. An unregistered table (an env
+                // box, a foreign reg) defaults to the reserve law.
+                let target_policy = self
+                    .reg_len_policies
+                    .get(&t_reg.id)
+                    .copied()
+                    .unwrap_or(LenPolicy::Reserve);
+                let lane = choose_store_lane(self.shape, stmt.id(), target_policy);
 
                 if let StoreLane::Fast(FastProof::ReserveEnvelope {
                     loop_id,

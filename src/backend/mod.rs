@@ -256,6 +256,13 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                         &mut decls,
                     );
                 }
+                Instr::TableBorderSet { target, count } => {
+                    decls.need(SymId::TblBorderSet);
+                    code.push_str(&format!(
+                        "  call void @alm_tbl_border_set(ptr %v{}, i64 {count})\n",
+                        target.id
+                    ));
+                }
                 Instr::TableReserve { table, bound } => {
                     decls.need(SymId::TblReserve);
                     code.push_str(&format!(

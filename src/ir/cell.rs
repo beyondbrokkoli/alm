@@ -137,7 +137,10 @@ impl StoreAttrs {
 /// once; `free_tbl`'s child walk consults it); bit 0 says the table is
 /// born sparse. Bits 1–3 are the elem kind — not the IR's to set; the
 /// backend ORs them in from the elem (`M:rt.rs:255–258` reads all
-/// three fields).
+/// three fields). Bit 4 ([len-run]) arms the run law, bit 5 picks its
+/// base — `NewFlags` carries the policy and the one bridge ORs it in.
+use crate::abi::LenPolicy;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewFlags {
     /// Bit 0: the table is born in the sparse (map-backed) mode.
@@ -145,6 +148,10 @@ pub struct NewFlags {
     /// Bit 7: the lanes hold owned tables, so free's child walk frees
     /// them exactly once.
     pub contains_tables: bool,
+    /// [len-run] The virtualized unary len's per-table policy, minted
+    /// by `choose_len` at the creation site — the flags byte's free
+    /// lane (bits 4-6), never a global.
+    pub len_policy: LenPolicy,
 }
 
 #[derive(Debug, Clone)]

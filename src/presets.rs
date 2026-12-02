@@ -5,7 +5,7 @@
 //! never learns which preset carried it. Layers below the parse see
 //! only a resolved `Surface`.
 
-use crate::surface::Flag;
+use crate::surface::{Flag, LenMode};
 
 /// The named compat presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,18 +46,28 @@ impl Preset {
     /// spellings parse into — one write path into `Surface`.
     pub fn flags(self) -> &'static [Flag] {
         match self {
-            Preset::Alm => &[Flag::IndexBase(0), Flag::ForLimitInclusive(false)],
-            Preset::Lua54 | Preset::Luajit => &[Flag::IndexBase(1), Flag::ForLimitInclusive(true)],
+            Preset::Alm => &[
+                Flag::IndexBase(0),
+                Flag::ForLimitInclusive(false),
+                Flag::LenMode(LenMode::Reserve),
+            ],
+            Preset::Lua54 | Preset::Luajit => &[
+                Flag::IndexBase(1),
+                Flag::ForLimitInclusive(true),
+                Flag::LenMode(LenMode::Run),
+            ],
         }
     }
 }
 
-/// The surface family a flag belongs to: the two families the presets
-/// own today, indexed `0` (index-base) and `1` (for-limit).
+/// The surface family a flag belongs to: the three families the
+/// presets own today, indexed `0` (index-base), `1` (for-limit) and
+/// `2` (len-mode).
 pub fn family(flag: &Flag) -> usize {
     match flag {
         Flag::IndexBase(_) => 0,
         Flag::ForLimitInclusive(_) => 1,
+        Flag::LenMode(_) => 2,
     }
 }
 
@@ -67,6 +77,8 @@ pub fn word(flag: &Flag) -> String {
         Flag::IndexBase(v) => format!("--index-base={v}"),
         Flag::ForLimitInclusive(true) => "--for-limit=inclusive".to_string(),
         Flag::ForLimitInclusive(false) => "--for-limit=exclusive".to_string(),
+        Flag::LenMode(LenMode::Reserve) => "--len=reserve".to_string(),
+        Flag::LenMode(LenMode::Run) => "--len=run".to_string(),
     }
 }
 
@@ -78,9 +90,9 @@ pub fn word(flag: &Flag) -> String {
 /// last-wins law, `surface.rs`).
 #[derive(Default)]
 pub struct PresetState {
-    compat: [Option<Flag>; 2],
-    compat_name: [Option<&'static str>; 2],
-    explicit: [Option<Flag>; 2],
+    compat: [Option<Flag>; 3],
+    compat_name: [Option<&'static str>; 3],
+    explicit: [Option<Flag>; 3],
 }
 
 impl PresetState {
@@ -146,7 +158,7 @@ fn conflict(preset: &str, preset_flag: Flag, other: &Flag) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::surface::Surface;
+    use crate::surface::{LenMode, Surface};
 
     fn surface_of(flags: &[Flag]) -> Surface {
         let mut s = Surface::default();
@@ -163,7 +175,12 @@ mod tests {
         let alm = surface_of(Preset::Alm.flags());
         assert_eq!(alm.index_base(), 0);
         assert!(!alm.for_limit_inclusive());
+        assert_eq!(alm.len_mode(), LenMode::Reserve);
         assert_eq!(alm, Surface::default(), "alm is the default surface");
+        assert_eq!(
+            surface_of(Preset::parse("lua5.4").unwrap().flags()).len_mode(),
+            LenMode::Run
+        );
         for name in ["lua5.4", "luajit"] {
             let p = Preset::parse(name).expect("a named preset");
             let s = surface_of(p.flags());

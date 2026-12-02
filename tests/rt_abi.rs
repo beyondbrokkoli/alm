@@ -265,7 +265,7 @@ fn rt_abi_vocabulary_is_exported_by_the_staticlib() {
     );
     assert_eq!(
         (checked, intrinsics),
-        (49, 2),
-        "the registry's shape moved: 49 runtime rows + 2 llvm intrinsics is the law"
+        (50, 2),
+        "the registry's shape moved: 50 runtime rows + 2 llvm intrinsics is the law"
     );
 }

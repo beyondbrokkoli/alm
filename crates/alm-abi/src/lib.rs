@@ -230,9 +230,9 @@ pub const ALM_TABLE_ESIZE_OFFSET: usize = 24;
 pub const ALM_TABLE_MODE_OFFSET: usize = 32;
 pub const ALM_TABLE_CONTAINS_TABLES_OFFSET: usize = 33;
 pub const ALM_TABLE_ELEM_KIND_OFFSET: usize = 34;
-// Bytes 35..39 are free padding, reserved for L13's `len_policy`
-// (the `--len=run` mode bit) — the flags byte grows into them without
-// moving any live field.
+/// [len-run] The `LenPolicy` byte — the first of the five free padding
+/// bytes (35..39), claimed without moving any live field.
+pub const ALM_TABLE_LEN_POLICY_OFFSET: usize = 35;
 pub const ALM_TABLE_SPARSE_MAP_OFFSET: usize = 40;
 pub const ALM_TABLE_BORDER_OFFSET: usize = 48;
 
@@ -250,6 +250,7 @@ pub struct RawAlmTable {
     pub mode: u8,
     pub contains_tables: u8,
     pub elem_kind: u8,
+    pub len_policy: u8,
     pub sparse_map: *mut HashMap<i64, u128>,
     pub border: i64,
 }
@@ -275,6 +276,7 @@ const _: () = {
         mode == ALM_TABLE_MODE_OFFSET,
         contains_tables == ALM_TABLE_CONTAINS_TABLES_OFFSET,
         elem_kind == ALM_TABLE_ELEM_KIND_OFFSET,
+        len_policy == ALM_TABLE_LEN_POLICY_OFFSET,
         sparse_map == ALM_TABLE_SPARSE_MAP_OFFSET,
         border == ALM_TABLE_BORDER_OFFSET,
     }
@@ -291,6 +293,30 @@ pub const TABLE_FLAG_ELEM_KIND_SHIFT: u8 = 1;
 pub const TABLE_FLAG_ELEM_KIND_MASK: u8 = 0x07;
 /// `flags & 0x80`: the header hosts rows (tables of tables).
 pub const TABLE_FLAG_CONTAINS_TABLES: u8 = 0x80;
+/// `flags & 0x10`: the table runs under the `--len=run` law — its
+/// checked stores stamp the contiguous run border and its reserves
+/// stamp nothing ([len-run]).
+pub const TABLE_FLAG_LEN_RUN: u8 = 0x10;
+/// `flags & 0x20`: the run law's lua keys are base 1 (`lua = phys + 1`).
+pub const TABLE_FLAG_BASE1: u8 = 0x20;
+
+/// [len-run] The virtualized unary len's per-table policy, decoded from
+/// the flags byte at mint time — one byte in the header, zero globals.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LenPolicy {
+    /// The reserve law: every store and reserve stamps `border = max`.
+    #[default]
+    Reserve = 0,
+    /// The run law at base 0: a checked store stamps `border = index`
+    /// only when `index == border + 1` (the contiguous prefix extends);
+    /// reserves stamp nothing.
+    RunBase0 = 1,
+    /// The run law at base 1 (`lua = phys + 1`): a checked store stamps
+    /// `border = lua` only when `lua == border + 1`; reserves stamp
+    /// nothing.
+    RunBase1 = 2,
+}
 
 // ---------------------------------------------------------------------------
 // The C-ABI function-pointer typedefs the host resolves by `dlsym`.
@@ -398,5 +424,8 @@ mod tests {
     fn raw_alm_table_offsets_are_the_law() {
         assert_eq!(size_of::<RawAlmTable>(), ALM_TABLE_SIZE);
         assert_eq!(size_of::<RawAlmTable>(), 56);
+        // The len-policy byte lives in the padding: the policy codes
+        // and the flag bits stay inside the free lanes.
+        assert_eq!(ALM_TABLE_LEN_POLICY_OFFSET, 35);
     }
 }

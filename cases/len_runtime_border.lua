@@ -3,11 +3,11 @@
 -- EXPECT: 69999
 -- EXPECT: 0
 -- EXPECT: 2
--- XFAIL: judge_divergence_audit/reserve-border — #t reports the
--- reserve (the raw bound, sparse keys included); the judge reports
--- the border (69999 on the contiguous fill, 0 on the lone sparse
--- key). Line 4 (#arg) already matches the judge. Flip with the
--- # border law.
+-- FLAGS: --len=run
+-- Landed by 13.x1 (--len=run): the run border is the contiguous
+-- prefix; every EXPECT line matches the LuaJIT judge verbatim
+-- (LuaJIT 2.1.1795119671). The old pin recorded the declared
+-- reserve-border divergence; the envelope retired with the law.
 local t = {1, 2, 3}
 print(#t)
 local i = 3

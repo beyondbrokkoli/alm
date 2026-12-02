@@ -80,6 +80,7 @@ runtime_symbols! {
     AnyEq => "alm_any_eq" => "declare i32 @alm_any_eq(i128, i128)",
     AnyLen => "alm_any_len" => "declare i64 @alm_any_len(i128)",
     TblLen => "alm_tbl_len" => "declare i64 @alm_tbl_len(ptr)",
+    TblBorderSet => "alm_tbl_border_set" => "declare void @alm_tbl_border_set(ptr, i64)",
     AnyFromInt => "alm_any_from_int" => "declare i128 @alm_any_from_int(i64)",
     AnyFromFloat => "alm_any_from_float" => "declare i128 @alm_any_from_float(double)",
     AnyFromBool => "alm_any_from_bool" => "declare i128 @alm_any_from_bool(i8)",
@@ -185,23 +186,23 @@ impl Used {
 mod tests {
     use super::*;
 
-    /// The length law and the order law: fifty-one rows, one per symbol,
+    /// The length law and the order law: fifty-two rows, one per symbol,
     /// in `SymId` order — the head's order is the registry's. A symbol
     /// joining or leaving the ABI is a conscious change and moves this
     /// number.
     #[test]
     fn the_registry_is_the_vocabulary_in_order() {
-        assert_eq!(SymId::ALL.len(), 51);
+        assert_eq!(SymId::ALL.len(), 52);
         assert_eq!(RT_ABI.len(), SymId::ALL.len());
         for (index, &(id, line)) in RT_ABI.iter().enumerate() {
             assert_eq!(id as usize, index, "row {index} is out of SymId order");
             assert!(line.starts_with("declare "), "{line}");
         }
-        // The three ranges, in order: the head's forty-four, the
+        // The three ranges, in order: the head's forty-five, the
         // anchor's intern, the print preamble's six.
-        assert_eq!(HEAD, 44);
+        assert_eq!(HEAD, 45);
         assert_eq!(RT_ABI[HEAD].0, SymId::StrIntern);
-        assert_eq!(PRINTS.map(|id| id as usize), [45, 46, 47, 48, 49, 50]);
+        assert_eq!(PRINTS.map(|id| id as usize), [46, 47, 48, 49, 50, 51]);
     }
 
     /// A row cannot drift from the text beside it: every declare line

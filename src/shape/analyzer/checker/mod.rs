@@ -167,6 +167,9 @@ pub(super) struct CheckFacts {
     pub ffi_mints: BTreeMap<NodeId, FfiMint>,
     pub instances: BTreeMap<InstanceId, InstanceInfo>,
     pub boundary_elem: Option<Ty>,
+    /// [len-run] A table site's bound name — the bridge between the
+    /// site-scoped witness seam and the name-scoped fill proofs.
+    pub site_names: BTreeMap<usize, String>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -234,6 +237,8 @@ pub(super) struct Checker {
     local_types: BTreeMap<(NodeId, InstanceId, String), Ty>,
     bare_sites: BTreeMap<(NodeId, InstanceId, String), usize>,
     boundary_elem: Option<Ty>,
+    /// [len-run] A table site's bound name, minted at the binding.
+    site_names: BTreeMap<usize, String>,
     diagnostics: Vec<Diagnostic>,
     stmt_position_call: bool,
 }

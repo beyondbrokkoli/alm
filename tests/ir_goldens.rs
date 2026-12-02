@@ -214,6 +214,9 @@ fn cross_check(name: &str, dump: &str, sk: &Skeleton) {
             "any-len" => got.call("alm_any_len"),
             "tbl-len" => got.call("alm_tbl_len"),
             "table-new" => got.call("alm_tbl_new"),
+            // [len-run] The ctor's positional stamp faces the runtime's
+            // one additive symbol — the goldens' own law reads it.
+            "table-border-set" => got.call("alm_tbl_border_set"),
             "table-reserve" => got.call("alm_tbl_reserve"),
             "table-reserve-widened" => got.call("alm_tbl_reserve_widened"),
             "sys-alloc-count" => got.call("sys_alloc_count"),

@@ -133,6 +133,16 @@ struct LaneSink<'a> {
     row_values: &'a BTreeSet<NodeId>,
     fast: BTreeMap<NodeId, FastStoreElig>,
     ctor: BTreeMap<NodeId, BTreeSet<NodeId>>,
+    /// [len-run] The loops a `break` rides — a claim's loop breaking
+    /// before its trips complete cannot prove the run's span.
+    break_loops: BTreeSet<NodeId>,
+    /// [len-run] Table names with writes outside a surviving fast
+    /// claim: an outside-loop or declined store means the name's
+    /// border is not the claim's run alone, so the name never proves
+    /// a prefix-run.
+    other_writes: BTreeSet<String>,
+    /// [len-run] The prefix-run proofs, one per claim name.
+    fill_proofs: BTreeMap<String, super::super::facts::FillProof>,
     /// [index-base] The surface index base the walk ran under;
     /// `GuardOffset` shapes arrive pre-folded from recognition, and a
     /// bare `Guard`'s physical offset `-index_base` is derived at its
@@ -230,6 +240,9 @@ impl Analyzer {
             // [index-base] the one seam the scan reads the surface's
             // law at (the P5 boundary: the facts stay base-free).
             index_base: self.surface.index_base(),
+            break_loops: BTreeSet::new(),
+            other_writes: BTreeSet::new(),
+            fill_proofs: BTreeMap::new(),
         };
         scan_stmts(stmts, &mut Vec::new(), &mut ConstEnv::new(), &mut sink);
         for (loop_id, hits) in sink.ctor {
@@ -254,6 +267,58 @@ impl Analyzer {
                 }
             }
         }
+        // [len-run] The prefix-run proofs: one per claim name, from the
+        // surviving claims only — the minted keys' contiguity from
+        // physical 0, the loop's break freedom, the name's single-claim
+        // ownership, and the scalar face. A poisoned or collapsed group
+        // proves nothing.
+        let mut claim_counts: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, base) in sink.claims.keys() {
+            *claim_counts.entry(base.clone()).or_default() += 1;
+        }
+        for ((loop_id, base), rec) in &sink.claims {
+            if rec.poisoned {
+                continue;
+            }
+            // [len-run] The phys-0 law: every minted store's first
+            // iteration lands at physical 0 (`entry_lb + k == 0`) — the
+            // run's first lua key is the base's own `1`, and the tight
+            // envelope's reserve border is the run's own span. A base-0
+            // fill never coincides (its reserve border outruns the lua
+            // border by the 0-slot), and an offset key (`t[i + 5]`,
+            // `lb + k == 5`) stores outside the prefix — both take the
+            // policy. The surface must be base 1 for the coincidence.
+            let starts_at_phys_zero = self.surface.index_base() == 1
+                && self
+                    .layout
+                    .reserve_plans
+                    .get(loop_id)
+                    .and_then(|p| p.entry_lb)
+                    .is_some_and(|lb| {
+                        !rec.minted.is_empty() && rec.minted.iter().all(|(_, k)| lb + *k == 0)
+                    });
+            let no_break = !sink.break_loops.contains(loop_id);
+            let sole_writer = claim_counts.get(base).copied().unwrap_or(0) == 1
+                && !sink.row_stored.contains(base)
+                && !sink.other_writes.contains(base);
+            let scalar = !rec.minted.is_empty()
+                && rec
+                    .minted
+                    .iter()
+                    .all(|(s, _)| sink.fast.get(s).is_some_and(|e| !e.row_reserve));
+            if starts_at_phys_zero && no_break && sole_writer && scalar {
+                sink.fill_proofs.insert(
+                    base.clone(),
+                    crate::shape::FillProof {
+                        starts_at_phys_zero,
+                        no_break,
+                        sole_writer,
+                        scalar,
+                    },
+                );
+            }
+        }
+        self.layout.fill_proofs = sink.fill_proofs;
         for (loop_id, max_k) in key_offsets {
             if let Some(plan) = self.layout.reserve_plans.get_mut(&loop_id) {
                 plan.key_offset = max_k;
@@ -378,6 +443,25 @@ fn scan_stmt(stmt: &Stmt, frames: &mut Vec<LaneFrame>, env: &mut ConstEnv, sink:
             for expr in exprs {
                 scan_expr(expr, sink);
             }
+            // [len-run] A ctor with non-positional entries (explicit
+            // `[k]=v`, expression or string keys) writes keys outside
+            // the positional prefix — the name's border is not a pure
+            // positional run, so it never proves a prefix-run fill.
+            for (name, expr) in names.iter().zip(exprs.iter()) {
+                if let Expr::TableCtor { entries, .. } = expr
+                    && entries.iter().any(|(k, _)| {
+                        !matches!(
+                            k,
+                            CtorKey::Const {
+                                positional: true,
+                                ..
+                            }
+                        )
+                    })
+                {
+                    sink.other_writes.insert(name.clone());
+                }
+            }
             for (idx, name) in names.iter().enumerate() {
                 let init = match exprs.get(idx) {
                     Some(Expr::Integer { value, .. }) => Some(*value),
@@ -436,6 +520,14 @@ fn scan_stmt(stmt: &Stmt, frames: &mut Vec<LaneFrame>, env: &mut ConstEnv, sink:
             let is_ctor = matches!(value, Expr::TableCtor { .. });
             let row_kind = is_ctor || sink.row_values.contains(&stmt.id());
             claim_store(stmt.id(), obj, key, row_kind, frames, sink);
+            // [len-run] A store that did not mint into a surviving fast
+            // claim (an outside-loop write, a declined in-loop write)
+            // means the base's border is not the claim's run alone.
+            if !sink.fast.contains_key(&stmt.id())
+                && let Some(base) = get_base_identifier(obj)
+            {
+                sink.other_writes.insert(base.clone());
+            }
             if is_ctor && let Some(base) = get_base_identifier(obj) {
                 for frame in frames.iter().rev() {
                     if frame.nested.contains(base) {
@@ -541,7 +633,13 @@ fn scan_stmt(stmt: &Stmt, frames: &mut Vec<LaneFrame>, env: &mut ConstEnv, sink:
                 scan_expr(e, sink);
             }
         }
-        Stmt::Break { .. } => {}
+        Stmt::Break { .. } => {
+            // [len-run] The break rides the innermost claim loop: its
+            // trips stop early, so the reserve border outruns the run.
+            if let Some(frame) = frames.last() {
+                sink.break_loops.insert(frame.loop_id);
+            }
+        }
     }
 }
 

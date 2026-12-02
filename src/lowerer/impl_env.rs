@@ -51,6 +51,8 @@ impl<'a> IrLowerer<'a> {
         let flags = NewFlags {
             sparse: true,
             contains_tables: true,
+            // The env is machinery, not a script table: Reserve.
+            len_policy: LenPolicy::Reserve,
         };
         self.emit(bridges::table_new(env, Ty::Str, flags));
         self.env_regs.push(env);
@@ -148,6 +150,7 @@ impl<'a> IrLowerer<'a> {
                     NewFlags {
                         sparse: false,
                         contains_tables: false,
+                        len_policy: LenPolicy::Reserve,
                     },
                 ));
                 let idx = self.next_reg();

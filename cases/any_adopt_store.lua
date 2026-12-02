@@ -1,9 +1,11 @@
 -- EXPECT: five
 -- EXPECT: 2
 -- EXPECT: 4
--- XFAIL: judge_divergence_audit/reserve-border — #t reports the
--- reserve after the grow (3); the judge reports the border (2). Flip
--- with the # border law.
+-- FLAGS: --len=run
+-- Landed by 13.x1 (--len=run): the run border is the contiguous
+-- prefix; every EXPECT line matches the LuaJIT judge verbatim
+-- (LuaJIT 2.1.1795119671). The old pin recorded the declared
+-- reserve-border divergence; the envelope retired with the law.
 local t = {7}
 t[2] = "five"
 print(t[2])

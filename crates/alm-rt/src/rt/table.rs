@@ -17,6 +17,17 @@ pub unsafe extern "C" fn alm_tbl_new(esize: usize, flags: u8) -> *mut AlmTable {
     let elem_kind =
         (flags >> alm_abi::TABLE_FLAG_ELEM_KIND_SHIFT) & alm_abi::TABLE_FLAG_ELEM_KIND_MASK;
     let is_sparse = (flags & alm_abi::TABLE_FLAG_SPARSE) != 0;
+    // [len-run] The policy rides the flags byte's free lane: the RUN
+    // bit arms the run law, the BASE1 bit picks its key base.
+    let len_policy = if flags & alm_abi::TABLE_FLAG_LEN_RUN != 0 {
+        if flags & alm_abi::TABLE_FLAG_BASE1 != 0 {
+            LenPolicy::RunBase1
+        } else {
+            LenPolicy::RunBase0
+        }
+    } else {
+        LenPolicy::Reserve
+    };
 
     let hdr = Box::into_raw(Box::new(AlmTable {
         data: std::ptr::null_mut(),
@@ -30,6 +41,7 @@ pub unsafe extern "C" fn alm_tbl_new(esize: usize, flags: u8) -> *mut AlmTable {
         },
         contains_tables,
         elem_kind,
+        len_policy,
         sparse_map: if is_sparse {
             Box::into_raw(Box::new(HashMap::new()))
         } else {
@@ -76,7 +88,9 @@ pub unsafe extern "C" fn alm_tbl_reserve(t: *mut AlmTable, n: i64) {
         return;
     }
 
-    if n > tbl.border {
+    // [len-run] A run-law table's reserves stamp nothing — the border
+    // is the checked stores' contiguous run. Span growth is untouched.
+    if matches!(tbl.len_policy, LenPolicy::Reserve) && n > tbl.border {
         tbl.border = n;
     }
     unsafe { span_grow(tbl, n) };
@@ -96,6 +110,44 @@ pub unsafe extern "C" fn alm_tbl_reserve_widened(t: *mut AlmTable, n: i64, k: i6
         alm_fatal!("alm fatal: reserve overflow (bound={n}, offset={k})");
     };
     unsafe { alm_tbl_reserve(t, widened) }
+}
+
+/// [len-run] The one border-stamp law, read by every store shape at
+/// once (dense, sparse, overflow-park, row, handle, `Any`): under
+/// `Reserve` the border is the stores' `max(index + 1)`; under the run
+/// law the border is the contiguous prefix — a store extends it only
+/// when its lua key is exactly one past the border, so holes, re-stores
+/// and negative keys hold it still.
+fn stamp_border(tbl: &mut AlmTable, index: i64) {
+    match tbl.len_policy {
+        LenPolicy::Reserve => {
+            if index.saturating_add(1) > tbl.border {
+                tbl.border = index.saturating_add(1);
+            }
+        }
+        LenPolicy::RunBase0 => {
+            if index == tbl.border + 1 {
+                tbl.border = index;
+            }
+        }
+        LenPolicy::RunBase1 => {
+            let lua = index.saturating_add(1);
+            if lua == tbl.border + 1 {
+                tbl.border = lua;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn alm_tbl_border_set(tbl: *mut AlmTable, n: i64) {
+    if tbl.is_null() {
+        return;
+    }
+    let t = unsafe { &mut *tbl };
+    if n > t.border {
+        t.border = n;
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -402,7 +454,7 @@ unsafe fn set_core<C: CellRepr>(t: *mut AlmTable, index: i64, cell: C, ownership
     // displaced word reclaiming before the insert wins. The near-key
     // dense envelope falls through to the span below.
     if tbl.mode == TableMode::Sparse || index > tbl.len.saturating_add(SPARSE_THRESHOLD) {
-        tbl.border = tbl.border.max(index.saturating_add(1));
+        stamp_border(tbl, index);
         let map = if tbl.mode == TableMode::Sparse {
             tbl.sparse_entries_mut()
         } else {
@@ -416,7 +468,7 @@ unsafe fn set_core<C: CellRepr>(t: *mut AlmTable, index: i64, cell: C, ownership
         return;
     }
 
-    tbl.border = tbl.border.max(index.saturating_add(1));
+    stamp_border(tbl, index);
     unsafe { span_grow(tbl, index.wrapping_add(1)) };
     let ptr = unsafe { tbl.data.add(index as usize * C::ESIZE) };
     if ownership == CellOwnership::OwnedRow {

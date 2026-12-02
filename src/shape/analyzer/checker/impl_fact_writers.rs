@@ -78,6 +78,13 @@ impl Checker {
     /// second-writer contract is per-name) and track the name's
     /// declared capacity; a non-mint initializer clears the entry.
     pub(super) fn track_mint_binding(&mut self, name: &str, expr: &Expr) {
+        // [len-run] The site's bound name: the bridge between the
+        // site-scoped witness seam and the name-scoped fill proofs.
+        let is_table = matches!(expr, Expr::TableCtor { .. })
+            || matches!(self.ffi_verbs.get(&expr.id()), Some(FfiVerb::New { .. }));
+        if is_table && let Some(&site) = self.ctx.sites.get(&expr.id()) {
+            self.site_names.insert(site, name.to_string());
+        }
         if matches!(self.ffi_verbs.get(&expr.id()), Some(FfiVerb::New { .. }))
             && let Some(mint) = self.ffi_mints.get_mut(&expr.id())
         {

@@ -348,12 +348,21 @@ impl<'a> IrLowerer<'a> {
                     }
                 }
 
+                // [len-run] The one witness mint: the creation site's
+                // proof decides the table's policy and whether the
+                // ctor's positional entries stamp the run border.
+                let ctor_site = self.shape.sites.get(&expr.id()).copied();
+                let len_witness = bridges::choose_len(self.shape, ctor_site, self.surface);
                 let flags = NewFlags {
                     sparse: matches!(
                         self.lookup_layout_for(expr)?,
                         crate::shape::LayoutVerdict::Sparse
                     ),
                     contains_tables,
+                    len_policy: match len_witness {
+                        bridges::LenWitness::Stamp => LenPolicy::Reserve,
+                        bridges::LenWitness::Policy(p) => p,
+                    },
                 };
 
                 let tbl = Reg::<Ptr>::new(reg);
@@ -363,15 +372,59 @@ impl<'a> IrLowerer<'a> {
                     elem.clone()
                 };
                 self.emit(bridges::table_new(tbl, new_elem, flags));
-                if let Some(&site) = self.shape.sites.get(&expr.id()) {
+                if let Some(site) = ctor_site {
                     self.handles.site_regs.insert(site, (tbl, self.ctrl_depth));
                 }
+                self.reg_len_policies.insert(
+                    reg,
+                    match len_witness {
+                        bridges::LenWitness::Stamp => LenPolicy::Reserve,
+                        bridges::LenWitness::Policy(p) => p,
+                    },
+                );
+                // [len-run] The mixed-ctor border flush: a positional
+                // entry's slot is its cumulative appearance index, so
+                // before the first non-positional entry the prefix so
+                // far (`pos_seen`) is stamped — the border carries the
+                // positional count through every segment, and each
+                // later positional key extends from it. Exact AST
+                // evaluation order.
+                // The flushes below are run-law-only: under the
+                // reserve contract (Stamp) the stores' own
+                // `max(index + 1)` stamping is the whole law, and the
+                // artifact stays byte-identical.
+                let run_law = matches!(len_witness, bridges::LenWitness::Policy(_));
+                let mut pos_seen: i64 = 0;
+                let mut pos_dirty = false;
                 for ((key, _), v_reg) in entries.iter().zip(elem_regs) {
+                    if run_law
+                        && !matches!(
+                            key,
+                            CtorKey::Const {
+                                positional: true,
+                                ..
+                            }
+                        )
+                        && pos_dirty
+                    {
+                        self.emit(bridges::table_border_set(tbl, pos_seen));
+                        pos_dirty = false;
+                    }
                     match key {
                         CtorKey::Const { slot, .. } => {
                             let i_reg = self.next_reg();
                             self.emit(bridges::load_int(Reg::new(i_reg), *slot));
                             self.table_set(tbl, TableKey::Int(Reg::new(i_reg)), v_reg, &elem)?;
+                            if matches!(
+                                key,
+                                CtorKey::Const {
+                                    positional: true,
+                                    ..
+                                }
+                            ) {
+                                pos_seen += 1;
+                                pos_dirty = true;
+                            }
                         }
                         CtorKey::Str(name) => {
                             let k = self.next_reg();
@@ -392,6 +445,11 @@ impl<'a> IrLowerer<'a> {
                             self.table_set(tbl, key, v_reg, &elem)?;
                         }
                     }
+                }
+                // [len-run] The trailing stamp: a ctor ending in
+                // positional entries stamps the prefix once.
+                if run_law && pos_dirty {
+                    self.emit(bridges::table_border_set(tbl, pos_seen));
                 }
                 Ok(TypedReg {
                     reg: AnyReg::Ptr(tbl),
