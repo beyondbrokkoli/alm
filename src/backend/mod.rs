@@ -2,17 +2,22 @@
 //! `generate_llvm_ir`, whole (`L8_DESIGN.md` §3 — the port map). The
 //! emitter's other halves are the sibling modules: `debug` (35–212),
 //! `seams` (214–309), `table` (1118–1366, 1506–1774), `ops` (1368–1504,
-//! 1776–2006). The size law splits the file; no function is taken apart.
+//! 1776–2006), and `decls` — 8.2's registry. The size law splits the
+//! file; no function is taken apart.
 //!
 //! The deltas are the seam report's, nothing else: readers match
 //! `instr.view()`; the runtime codes come from `crate::abi`; the five
 //! trace pokes (`M:424, 547, 608, 614, 928`) and `use alm_rt::trace`
-//! are never ported, each receipted (`LAYER_NOTES.md` → L8).
+//! are never ported, each receipted (`LAYER_NOTES.md` → L8). And 8.2's
+//! cure (P2 b): the thirty-odd `needs_*` locals and the head's forty
+//! hand-written `if`s (`M:948–1072`) are the used-set and its derived
+//! head (`decls.rs`); the anchor's gap-fills read the same set.
 //!
 //! Section order is law 7 of the design note: globals, registry, head,
 //! anchor, code, alias-scope md, debug tail.
 
 mod debug;
+pub mod decls;
 mod ops;
 mod seams;
 mod table;
@@ -22,44 +27,21 @@ use crate::diag::Diagnostic;
 use crate::ir::{DbgBind, EntryKind, Instr, IrProgram, PackRegs, PhiRegs, Terminator};
 use crate::shape::Ty;
 use debug::{DebugMeta, attach_dbg, flush_binds, llvm_bytes};
+use decls::{ANCHOR_GAPS, CORO, PRINTS, SymId, Used, decl};
 use ops::{cmp_regs, emit_phi, floor_div_regs, math_regs, mod_regs, neg_regs};
 use seams::{assert_labels_closed, plan_seams};
 use std::collections::HashMap;
-use table::{TableDecls, emit_cell_get, emit_cell_set, emit_cell_set_fast, emit_move};
+use table::{emit_cell_get, emit_cell_set, emit_cell_set_fast, emit_move};
 
 pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> {
     let mut globals = String::new();
     let mut dbg = DebugMeta::new(&program.source_file);
-    let mut needs_dbg_value_decl = false;
     let mut str_pool: HashMap<&str, (String, u32)> = HashMap::new();
     let mut str_order: Vec<String> = Vec::new();
     let mut str_idx = 0;
-    let mut needs_floor_decl = false;
-    let mut needs_div_guard = false;
-    let mut needs_tbl_new_decl = false;
-    let mut needs_tbl_reserve_decl = false;
-    let mut needs_tbl_reserve_widened_decl = false;
-    let mut needs_tbl_free_decl = false;
-    let mut needs_tbl_free_except_decl = false;
-    let mut needs_tbl_free_except_n_decl = false;
-    let mut tbl_decls = TableDecls::default();
-    let mut needs_str_len_decl = false;
-    let mut needs_str_concat_decl = false;
-    let mut needs_assert_guard_decl = false;
-    let mut needs_error_raise_decl = false;
-    let mut needs_str_tonumber_decl = false;
-    let mut needs_str_key_decl = false;
-    let mut needs_sys_alloc_count_decl = false;
-    let mut needs_sys_exec_count_decl = false;
-    let mut needs_coro_decls = false;
-    let mut needs_ffi_load_decl = false;
-    let mut needs_ffi_arg_kind_decl = false;
-    let mut needs_ffi_call_decl = false;
-    let mut needs_any_print_decl = false;
-    let mut needs_any_eq_decl = false;
-    let mut needs_any_len_decl = false;
-    let mut needs_tbl_len_decl = false;
-    let mut needs_any_from: u8 = 0;
+    // The used-set (P2 b): every symbol the module calls, collected
+    // by `need`; the declare sections are derived from it.
+    let mut decls = Used::default();
     let mut needs_hdr_md = false;
     let mut ks = 0usize;
     let seam_plan = plan_seams(program);
@@ -111,12 +93,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
 
         for (ii, instr) in block.instrs.iter().enumerate() {
             if !matches!(instr.view(), Instr::Phi(_)) {
-                flush_binds(
-                    &mut code,
-                    &mut needs_dbg_value_decl,
-                    &mut dbg,
-                    &mut pending_binds,
-                );
+                flush_binds(&mut code, &mut decls, &mut dbg, &mut pending_binds);
             }
             let start = code.len();
             match instr.view() {
@@ -154,21 +131,21 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     ));
                 }
                 Instr::StrLen { target, s } => {
-                    needs_str_len_decl = true;
+                    decls.need(SymId::StrLen);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_str_len(ptr %v{})\n",
                         target.id, s.id
                     ));
                 }
                 Instr::StrConcat { target, l, r } => {
-                    needs_str_concat_decl = true;
+                    decls.need(SymId::StrConcat);
                     code.push_str(&format!(
                         "  %v{} = call ptr @alm_str_concat(ptr %v{}, ptr %v{})\n",
                         target.id, l.id, r.id
                     ));
                 }
                 Instr::AssertGuard { cond, msg } => {
-                    needs_assert_guard_decl = true;
+                    decls.need(SymId::AssertGuard);
                     // Bool rides i1 in the IR; the C-visible guard takes
                     // the widened form.
                     let f = ks;
@@ -181,32 +158,32 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     ));
                 }
                 Instr::ErrorRaise { msg } => {
-                    needs_error_raise_decl = true;
+                    decls.need(SymId::ErrorRaise);
                     code.push_str(&format!("  call void @alm_error_raise(ptr %v{})\n", msg.id));
                 }
                 Instr::StrToNumber { target, s } => {
-                    needs_str_tonumber_decl = true;
+                    decls.need(SymId::StrToNumber);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_str_tonumber(ptr %v{})\n",
                         target.id, s.id
                     ));
                 }
                 Instr::StrKey { target, s } => {
-                    needs_str_key_decl = true;
+                    decls.need(SymId::StrKey);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_str_key(ptr %v{})\n",
                         target.id, s.id
                     ));
                 }
                 Instr::AnyLen { target, source } => {
-                    needs_any_len_decl = true;
+                    decls.need(SymId::AnyLen);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_any_len(i128 %v{})\n",
                         target.id, source.id
                     ));
                 }
                 Instr::TableLen { target, table } => {
-                    needs_tbl_len_decl = true;
+                    decls.need(SymId::TblLen);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_tbl_len(ptr %v{})\n",
                         target.id, table.id
@@ -214,21 +191,21 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                 }
                 Instr::AnyPack { target, source } => match source {
                     PackRegs::Int(s) => {
-                        needs_any_from |= 1;
+                        decls.need(SymId::AnyFromInt);
                         code.push_str(&format!(
                             "  %v{} = call i128 @alm_any_from_int(i64 %v{})\n",
                             target.id, s.id
                         ));
                     }
                     PackRegs::Float(s) => {
-                        needs_any_from |= 2;
+                        decls.need(SymId::AnyFromFloat);
                         code.push_str(&format!(
                             "  %v{} = call i128 @alm_any_from_float(double %v{})\n",
                             target.id, s.id
                         ));
                     }
                     PackRegs::Bool(s) => {
-                        needs_any_from |= 4;
+                        decls.need(SymId::AnyFromBool);
                         code.push_str(&format!(
                             "  %v{t}.bz = zext i1 %v{src} to i8\n  %v{t} = call i128 \
                              @alm_any_from_bool(i8 %v{t}.bz)\n",
@@ -237,7 +214,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                         ));
                     }
                     PackRegs::Str(s) => {
-                        needs_any_from |= 8;
+                        decls.need(SymId::AnyFromStr);
                         code.push_str(&format!(
                             "  %v{} = call i128 @alm_any_from_str(ptr %v{})\n",
                             target.id, s.id
@@ -260,7 +237,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     elem,
                     flags,
                 } => {
-                    needs_tbl_new_decl = true;
+                    decls.need(SymId::TblNew);
                     needs_hdr_md = true;
 
                     code.push_str(&format!(
@@ -276,11 +253,11 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                         &mut allocas,
                         &mut code,
                         seam_plan.number(block.id, ii),
-                        &mut tbl_decls,
+                        &mut decls,
                     );
                 }
                 Instr::TableReserve { table, bound } => {
-                    needs_tbl_reserve_decl = true;
+                    decls.need(SymId::TblReserve);
                     code.push_str(&format!(
                         "  call void @alm_tbl_reserve(ptr %v{}, i64 %v{})\n",
                         table.id, bound.id
@@ -292,7 +269,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     bound,
                     offset,
                 } => {
-                    needs_tbl_reserve_widened_decl = true;
+                    decls.need(SymId::TblReserveWidened);
                     code.push_str(&format!(
                         "  call void @alm_tbl_reserve_widened(ptr %v{}, i64 %v{}, i64 %v{})\n",
                         table.id, bound.id, offset.id
@@ -317,7 +294,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     &mut code,
                     seam_plan.number(block.id, ii),
                     &mut needs_hdr_md,
-                    &mut tbl_decls,
+                    &mut decls,
                 ),
                 Instr::TableSet {
                     table,
@@ -332,21 +309,21 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     &mut allocas,
                     &mut code,
                     seam_plan.number(block.id, ii),
-                    &mut tbl_decls,
+                    &mut decls,
                 ),
                 Instr::TableFree { table } => {
-                    needs_tbl_free_decl = true;
+                    decls.need(SymId::TblFree);
                     code.push_str(&format!("  call void @alm_tbl_free(ptr %v{})\n", table.id));
                 }
                 Instr::TableFreeExcept { table, keeps } => {
                     if keeps.len() == 1 {
-                        needs_tbl_free_except_decl = true;
+                        decls.need(SymId::TblFreeExcept);
                         code.push_str(&format!(
                             "  call void @alm_tbl_free_except(ptr %v{}, ptr %v{})\n",
                             table.id, keeps[0].id
                         ));
                     } else {
-                        needs_tbl_free_except_n_decl = true;
+                        decls.need(SymId::TblFreeExceptN);
                         let f = ks;
                         ks += 1;
                         allocas.push_str(&format!(
@@ -371,18 +348,18 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     }
                 }
                 Instr::SysAllocCount { target } => {
-                    needs_sys_alloc_count_decl = true;
+                    decls.need(SymId::SysAllocCount);
                     code.push_str(&format!(
                         "  %v{} = call i64 @sys_alloc_count()\n",
                         target.id
                     ));
                 }
                 Instr::SysExecCount { target } => {
-                    needs_sys_exec_count_decl = true;
+                    decls.need(SymId::SysExecCount);
                     code.push_str(&format!("  %v{} = call i64 @sys_exec_count()\n", target.id));
                 }
                 Instr::AsyncCreate { target, lib } => {
-                    needs_coro_decls = true;
+                    decls.need_all(&CORO);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_coro_create(ptr %v{})\n",
                         target.id, lib.id
@@ -393,49 +370,49 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                     handle,
                     args,
                 } => {
-                    needs_coro_decls = true;
+                    decls.need_all(&CORO);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_coro_resume(i64 %v{}, ptr %v{})\n",
                         target.id, handle.id, args.id
                     ));
                 }
                 Instr::AsyncYield { target, value } => {
-                    needs_coro_decls = true;
+                    decls.need_all(&CORO);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_coro_yield(i64 %v{})\n",
                         target.id, value.id
                     ));
                 }
                 Instr::AsyncStatus { target, handle } => {
-                    needs_coro_decls = true;
+                    decls.need_all(&CORO);
                     code.push_str(&format!(
                         "  %v{} = call ptr @alm_coro_status(i64 %v{})\n",
                         target.id, handle.id
                     ));
                 }
                 Instr::AsyncClose { target, handle } => {
-                    needs_coro_decls = true;
+                    decls.need_all(&CORO);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_coro_close(i64 %v{})\n",
                         target.id, handle.id
                     ));
                 }
                 Instr::FfiLoad { target, path } => {
-                    needs_ffi_load_decl = true;
+                    decls.need(SymId::FfiLoad);
                     code.push_str(&format!(
                         "  %v{} = call ptr @alm_ffi_load(ptr %v{})\n",
                         target.id, path.id
                     ));
                 }
                 Instr::FfiArgKind { target, lib } => {
-                    needs_ffi_arg_kind_decl = true;
+                    decls.need(SymId::FfiArgKind);
                     code.push_str(&format!(
                         "  %v{} = call i64 @alm_ffi_arg_kind(ptr %v{})\n",
                         target.id, lib.id
                     ));
                 }
                 Instr::FfiCall { lib, sym, arg } => {
-                    needs_ffi_call_decl = true;
+                    decls.need(SymId::FfiCall);
                     let g = match str_pool.get(sym.as_str()) {
                         Some((name, _)) => name.clone(),
                         None => unreachable!("ffi symbol missed by the strtab pre-pass"),
@@ -464,15 +441,13 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                         target.id, source.id
                     ));
                 }
-                Instr::IntDiv(n) => {
-                    floor_div_regs(n, &mut code, &mut needs_floor_decl, &mut needs_div_guard)
-                }
-                Instr::Mod(n) => mod_regs(n, &mut code, &mut needs_div_guard),
+                Instr::IntDiv(n) => floor_div_regs(n, &mut code, &mut decls),
+                Instr::Mod(n) => mod_regs(n, &mut code, &mut decls),
                 Instr::Neg(u) => neg_regs(u, &mut code),
-                Instr::Less(c) => cmp_regs(c, "slt", "olt", &mut code, &mut needs_any_eq_decl),
-                Instr::Leq(c) => cmp_regs(c, "sle", "ole", &mut code, &mut needs_any_eq_decl),
-                Instr::Geq(c) => cmp_regs(c, "sge", "oge", &mut code, &mut needs_any_eq_decl),
-                Instr::Eq(c) => cmp_regs(c, "eq", "oeq", &mut code, &mut needs_any_eq_decl),
+                Instr::Less(c) => cmp_regs(c, "slt", "olt", &mut code, &mut decls),
+                Instr::Leq(c) => cmp_regs(c, "sle", "ole", &mut code, &mut decls),
+                Instr::Geq(c) => cmp_regs(c, "sge", "oge", &mut code, &mut decls),
+                Instr::Eq(c) => cmp_regs(c, "eq", "oeq", &mut code, &mut decls),
                 Instr::Not { target, source } => {
                     code.push_str(&format!("  %v{} = xor i1 %v{}, 1\n", target.id, source.id));
                 }
@@ -501,7 +476,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                             Ty::Str => code
                                 .push_str(&format!("  call void @alm_print_string(ptr %v{})\n", r)),
                             Ty::Any => {
-                                needs_any_print_decl = true;
+                                decls.need(SymId::AnyPrint);
                                 code.push_str(&format!(
                                     "  call void @alm_any_print(i128 %v{})\n",
                                     r
@@ -552,12 +527,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                 block.id
             );
         } else {
-            flush_binds(
-                &mut code,
-                &mut needs_dbg_value_decl,
-                &mut dbg,
-                &mut pending_binds,
-            );
+            flush_binds(&mut code, &mut decls, &mut dbg, &mut pending_binds);
             let term_start = code.len();
             match &block.terminator {
                 Some(Terminator::Jump(b)) => code.push_str(&format!("  br label %b{}\n", b)),
@@ -583,15 +553,14 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
         }
     }
 
-    let mut out = String::from(
-        "declare void @alm_print_int(i64)\n\
-         declare void @alm_print_float(double)\n\
-         declare void @alm_print_bool(i1)\n\
-         declare void @alm_print_string(ptr)\n\
-         declare void @alm_print_sep()\n\
-         declare void @alm_print_nl()\n\n\
-         ",
-    );
+    // The `out` preamble: the six print declares, unconditional in
+    // every module, registry rows like every other declare (8.2).
+    let mut out = String::new();
+    for id in PRINTS {
+        out.push_str(decl(id));
+        out.push('\n');
+    }
+    out.push('\n');
     out.push_str(if dbg.is_some() {
         "define ptr @alm_exec(ptr %args) !dbg !5 {\nentry:\n"
     } else {
@@ -613,7 +582,6 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
          }}\n"
     ));
 
-    let mut needs_exec_main_decl = false;
     if let EntryKind::Exe { args } = program.entry {
         if args {
             out.push_str(&format!(
@@ -623,7 +591,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                    ret i32 %rc\n\
                  }}\n"
             ));
-            needs_exec_main_decl = true;
+            decls.need(SymId::ExecMain);
         } else {
             out.push_str(
                 "\ndefine i32 @main() {\n\
@@ -633,7 +601,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                    ret i32 0\n\
                  }\n",
             );
-            needs_tbl_free_decl = true;
+            decls.need(SymId::TblFree);
         }
     }
 
@@ -658,148 +626,26 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
         ));
     }
 
-    let mut head = String::new();
-    if needs_floor_decl {
-        head.push_str("declare double @llvm.floor.f64(double)\n");
+    // `alm_str_register` rides the used-set like every call: declared
+    // iff there is a strtab to register.
+    if !str_order.is_empty() {
+        decls.need(SymId::StrRegister);
     }
-    if needs_tbl_new_decl {
-        head.push_str("declare ptr @alm_tbl_new(i64, i8)\n");
-    }
-    if needs_tbl_reserve_decl {
-        head.push_str("declare void @alm_tbl_reserve(ptr, i64)\n");
-    }
-    if needs_tbl_reserve_widened_decl {
-        head.push_str("declare void @alm_tbl_reserve_widened(ptr, i64, i64)\n");
-    }
-    if needs_tbl_free_decl {
-        head.push_str("declare void @alm_tbl_free(ptr)\n");
-    }
-    if needs_tbl_free_except_decl {
-        head.push_str("declare void @alm_tbl_free_except(ptr, ptr)\n");
-    }
-    if needs_tbl_free_except_n_decl {
-        head.push_str("declare void @alm_tbl_free_except_n(ptr, ptr, i64)\n");
-    }
-    if tbl_decls.get {
-        head.push_str("declare void @alm_tbl_get(ptr, i64, ptr, i64)\n");
-    }
-    if tbl_decls.set {
-        head.push_str("declare void @alm_tbl_set(ptr, i64, ptr)\n");
-    }
-    if tbl_decls.set_row {
-        head.push_str("declare void @alm_tbl_set_row(ptr, i64, ptr)\n");
-    }
-    if tbl_decls.get_any {
-        head.push_str("declare i128 @alm_tbl_get_any(ptr, i64)\n");
-    }
-    if tbl_decls.set_any {
-        head.push_str("declare void @alm_tbl_set_any(ptr, i64, i128)\n");
-    }
-    if tbl_decls.get_skey {
-        head.push_str("declare void @alm_tbl_get_skey(ptr, i64, ptr, i64)\n");
-    }
-    if tbl_decls.set_skey {
-        head.push_str("declare void @alm_tbl_set_skey(ptr, i64, ptr)\n");
-    }
-    if tbl_decls.get_any_skey {
-        head.push_str("declare i128 @alm_tbl_get_any_skey(ptr, i64)\n");
-    }
-    if tbl_decls.set_any_skey {
-        head.push_str("declare void @alm_tbl_set_any_skey(ptr, i64, i128)\n");
-    }
-    if needs_str_len_decl {
-        head.push_str("declare i64 @alm_str_len(ptr)\n");
-    }
-    if needs_str_concat_decl {
-        head.push_str("declare ptr @alm_str_concat(ptr, ptr)\n");
-    }
-    if needs_assert_guard_decl {
-        head.push_str("declare void @alm_assert_guard(i64, ptr)\n");
-    }
-    if needs_error_raise_decl {
-        head.push_str("declare void @alm_error_raise(ptr)\n");
-    }
-    if needs_str_tonumber_decl {
-        head.push_str("declare i64 @alm_str_tonumber(ptr)\n");
-    }
-    if needs_sys_alloc_count_decl {
-        head.push_str("declare i64 @sys_alloc_count()\n");
-    }
-    if needs_sys_exec_count_decl {
-        head.push_str("declare i64 @sys_exec_count()\n");
-    }
-    if needs_coro_decls {
-        head.push_str("declare i64 @alm_coro_create(ptr)\n");
-        head.push_str("declare i64 @alm_coro_resume(i64, ptr)\n");
-        head.push_str("declare i64 @alm_coro_yield(i64)\n");
-        head.push_str("declare ptr @alm_coro_status(i64)\n");
-        head.push_str("declare i64 @alm_coro_close(i64)\n");
-    }
-    if needs_ffi_load_decl {
-        head.push_str("declare ptr @alm_ffi_load(ptr)\n");
-    }
-    if needs_ffi_arg_kind_decl {
-        head.push_str("declare i64 @alm_ffi_arg_kind(ptr)\n");
-    }
-    if needs_ffi_call_decl {
-        head.push_str("declare void @alm_ffi_call(ptr, ptr, ptr)\n");
-    }
-    if needs_any_print_decl {
-        head.push_str("declare void @alm_any_print(i128)\n");
-    }
-    if needs_any_eq_decl {
-        head.push_str("declare i32 @alm_any_eq(i128, i128)\n");
-    }
-    if needs_any_len_decl {
-        head.push_str("declare i64 @alm_any_len(i128)\n");
-    }
-    if needs_tbl_len_decl {
-        head.push_str("declare i64 @alm_tbl_len(ptr)\n");
-    }
-    if needs_any_from & 1 != 0 {
-        head.push_str("declare i128 @alm_any_from_int(i64)\n");
-    }
-    if needs_any_from & 2 != 0 {
-        head.push_str("declare i128 @alm_any_from_float(double)\n");
-    }
-    if needs_any_from & 4 != 0 {
-        head.push_str("declare i128 @alm_any_from_bool(i8)\n");
-    }
-    if needs_any_from & 8 != 0 {
-        head.push_str("declare i128 @alm_any_from_str(ptr)\n");
-    }
-    if needs_dbg_value_decl {
-        head.push_str("declare void @llvm.dbg.value(metadata, metadata, metadata)\n");
-    }
-    if needs_div_guard {
-        head.push_str("declare void @alm_div_zero_guard(i64)\n");
-    }
-    if !registry.is_empty() {
-        head.push_str("declare void @alm_str_register(ptr, i64)\n");
-    }
-    if needs_str_key_decl {
-        head.push_str("declare i64 @alm_str_key(ptr)\n");
-    }
-    if needs_exec_main_decl {
-        head.push_str("declare i32 @alm_exec_main(i32, ptr, i32, ptr)\n");
-    }
+    let head = decls.head();
 
     let mut anchor = String::new();
     if matches!(program.entry, EntryKind::Lib) {
-        if !needs_tbl_new_decl {
-            anchor.push_str("declare ptr @alm_tbl_new(i64, i8)\n");
+        // The gap-fills, in the anchor's own order, then the fifth
+        // symbol the host dlsyms — the one the head never declares.
+        for id in ANCHOR_GAPS {
+            if !decls.has(id) {
+                anchor.push_str(decl(id));
+                anchor.push('\n');
+            }
         }
-        if !tbl_decls.set {
-            anchor.push_str("declare void @alm_tbl_set(ptr, i64, ptr)\n");
-        }
-        if !tbl_decls.get {
-            anchor.push_str("declare void @alm_tbl_get(ptr, i64, ptr, i64)\n");
-        }
-        if !needs_tbl_free_decl {
-            anchor.push_str("declare void @alm_tbl_free(ptr)\n");
-        }
+        anchor.push_str(decl(SymId::StrIntern));
+        anchor.push('\n');
         anchor.push_str(concat!(
-            "declare ptr @alm_str_intern(ptr, i64)\n",
             "@.alm_rt_anchor = internal constant [5 x i64] [\n",
             "  i64 ptrtoint (ptr @alm_tbl_new to i64),\n",
             "  i64 ptrtoint (ptr @alm_tbl_set to i64),\n",

@@ -7,6 +7,7 @@
 //! `\` continuation strips the next line's leading spaces, and
 //! `attach_dbg` decorates only lines that start with two spaces.
 
+use crate::backend::decls::{SymId, Used};
 use crate::ir::{DbgBind, RegKind, SourceLoc};
 use std::collections::HashMap;
 use std::path::Path;
@@ -169,13 +170,13 @@ pub(super) fn attach_dbg(code: &mut String, start: usize, node: usize) {
 
 pub(super) fn flush_binds(
     code: &mut String,
-    needs_decl: &mut bool,
+    decls: &mut Used,
     dbg: &mut Option<DebugMeta>,
     binds: &mut Vec<&DbgBind>,
 ) {
     for bind in binds.drain(..) {
         let Some(d) = dbg else { continue };
-        *needs_decl = true;
+        decls.need(SymId::DbgValue);
         let var = d.var_node(bind);
         let loc = bind.loc.unwrap_or(SourceLoc { line: 1, col: 1 });
         let dbg_loc = d.loc_node(loc);

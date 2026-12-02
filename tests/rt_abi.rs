@@ -1,0 +1,196 @@
+//! The registry's pins at the text tier (8.2 — P2 (b), `L8_DESIGN.md`
+//! §2): the law the used-set promises, read back off the emitted modules
+//! rather than off its own bookkeeping —
+//!
+//! 1. no call names an undeclared symbol (every reference is declared
+//!    or defined in the module), and
+//! 2. no conditional declare lacks a use — with one named family: the
+//!    five coroutine symbols are declared together when any one is used
+//!    (mirror's law, the registry's `CORO`); the pin checks that
+//!    exception's precondition too, so nothing else can hide in it —
+//!
+//! over the 320 locked cases; plus the string-literal law that `declare `
+//! text lives in the registry alone. (The code-level single-site seams
+//! live beside L7.5's in `tests/seam_pins.rs`.)
+
+mod common;
+
+use alm::backend::decls::{ANCHOR_GAPS, CORO, PRINTS, RT_ABI, SymId};
+use alm::pipeline::Stage;
+use common::{ORPHAN_LOCK, case_text_of, cases_dir, compiled, locks_dir};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// Declared whatever the program does: the six print declares in `out`
+/// and — in lib mode — the anchor's five, read off the registry itself.
+fn always_declared(name: &str) -> bool {
+    PRINTS
+        .iter()
+        .chain(ANCHOR_GAPS.iter())
+        .chain(std::iter::once(&SymId::StrIntern))
+        .any(|id| id.name() == name)
+}
+
+/// The family declared together: any one referenced, all five declared.
+fn is_coro(name: &str) -> bool {
+    CORO.iter().any(|id| id.name() == name)
+}
+
+#[derive(Debug, Default)]
+struct Symbols {
+    declared: BTreeSet<String>,
+    defined: BTreeSet<String>,
+    referenced: BTreeSet<String>,
+}
+
+fn is_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$')
+}
+
+/// The symbol named after the `@` at `at`.
+fn name_at(line: &str, at: usize) -> &str {
+    let rest = &line[at + 1..];
+    let end = rest.find(|c: char| !is_name_char(c)).unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// One module's symbol sets, read line by line. A definition line (a
+/// global, a `define`) contributes its own name and nothing else: the
+/// rest of a string constant is the program's bytes, not the module's.
+fn read(text: &str) -> Symbols {
+    let mut s = Symbols::default();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("declare ") {
+            let at = rest.find('@').expect("a declare names its symbol");
+            s.declared.insert(name_at(rest, at).to_string());
+        } else if line.starts_with('@') {
+            s.defined.insert(name_at(line, 0).to_string());
+        } else if let Some(rest) = line.strip_prefix("define ") {
+            let at = rest.find('@').expect("a define names its function");
+            s.defined.insert(name_at(rest, at).to_string());
+        } else {
+            for (at, _) in line.match_indices('@') {
+                s.referenced.insert(name_at(line, at).to_string());
+            }
+        }
+    }
+    s
+}
+
+fn case_path(name: &str) -> String {
+    cases_dir()
+        .join(format!("{name}.lua"))
+        .display()
+        .to_string()
+}
+
+fn emitted(name: &str) -> String {
+    match compiled(case_path(name), case_text_of(name), true) {
+        Ok(text) => text,
+        Err((Stage::Panicked, msg)) => {
+            panic!("{name}: the backend panicked ({msg}) — panics must be 0")
+        }
+        Err((stage, msg)) => panic!("{name}: a locked case refused at {stage:?}: {msg}"),
+    }
+}
+
+fn lock_names() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(locks_dir())
+        .expect("the lock directory is readable")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
+        .map(|p| {
+            p.file_stem()
+                .expect("a lock file has a stem")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names.retain(|n| n != ORPHAN_LOCK);
+    names
+}
+
+#[test]
+fn every_reference_is_declared_and_every_conditional_declare_is_used() {
+    let names = lock_names();
+    assert_eq!(names.len(), 320, "the locked corpus moved: {}", names.len());
+    let mut modules = 0;
+    for name in &names {
+        let s = read(&emitted(name));
+        // Law 1: nothing is called that the module neither declares nor
+        // defines.
+        let undeclared: Vec<&String> = s
+            .referenced
+            .iter()
+            .filter(|r| !s.declared.contains(*r) && !s.defined.contains(*r))
+            .collect();
+        assert!(
+            undeclared.is_empty(),
+            "{name}: references to undeclared symbols: {undeclared:?}"
+        );
+        // Law 2: nothing conditional is declared that nothing uses —
+        // but for the coroutine family, declared five together.
+        let unused: Vec<&String> = s
+            .declared
+            .iter()
+            .filter(|d| !s.referenced.contains(*d) && !always_declared(d))
+            .collect();
+        let outside: Vec<&String> = unused.iter().copied().filter(|d| !is_coro(d)).collect();
+        assert!(
+            outside.is_empty(),
+            "{name}: conditional declares no call uses: {outside:?}"
+        );
+        // The exception's precondition: a declared coro symbol with no
+        // call of its own is legal only beside a sibling the module calls.
+        if let Some(lone) = unused
+            .iter()
+            .find(|_| !s.referenced.iter().any(|r| is_coro(r)))
+        {
+            panic!("{name}: {lone} is declared and no coro symbol is called");
+        }
+        modules += 1;
+    }
+    assert_eq!(modules, 320);
+}
+
+fn backend_sources() -> Vec<(String, String)> {
+    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backend");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{} unreadable: {e}", dir.display()))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|p| {
+            (
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                std::fs::read_to_string(&p).unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// The declares are derived, never assembled by hand: the only
+/// `declare` text in the backend is the registry's rows.
+#[test]
+fn declare_text_lives_in_the_registry_alone() {
+    let files = backend_sources();
+    assert_eq!(files.len(), 6, "the backend's module split moved");
+    for (name, text) in &files {
+        let rows = text.matches("=> \"declare ").count();
+        if name == "decls.rs" {
+            assert_eq!(rows, RT_ABI.len(), "the registry's rows");
+        } else {
+            assert_eq!(rows, 0, "{name} carries declare text outside the registry");
+            assert_eq!(
+                text.matches("\"declare ").count(),
+                0,
+                "{name} carries a declare string outside the registry"
+            );
+        }
+    }
+}

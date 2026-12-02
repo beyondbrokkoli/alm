@@ -2,6 +2,7 @@
 //! lines 1368–1504 and 1776–2006 @ 87aca4c, verbatim (`L8_DESIGN.md`
 //! §3). Every payload type they match is identical in both trees.
 
+use crate::backend::decls::{SymId, Used};
 use crate::ir::{BlockId, Bool, CmpRegs, NumRegs, NumRegsRhs, Reg, Repr, UnaryNum};
 
 pub(super) fn math_regs(n: &NumRegs, int_op: &str, flt_op: &str, code: &mut String) {
@@ -19,58 +20,37 @@ pub(super) fn math_regs(n: &NumRegs, int_op: &str, flt_op: &str, code: &mut Stri
     }
 }
 
-pub(super) fn floor_div_regs(
-    n: &NumRegsRhs,
-    code: &mut String,
-    needs_floor_decl: &mut bool,
-    needs_div_guard: &mut bool,
-) {
+pub(super) fn floor_div_regs(n: &NumRegsRhs, code: &mut String, decls: &mut Used) {
     match n {
         NumRegsRhs::Int {
             target,
             left,
             right,
             rhs_const,
-        } => floor_div_op(
-            target,
-            left,
-            right,
-            code,
-            needs_floor_decl,
-            needs_div_guard,
-            *rhs_const,
-        ),
+        } => floor_div_op(target, left, right, code, decls, *rhs_const),
         NumRegsRhs::Float {
             target,
             left,
             right,
             rhs_const,
-        } => floor_div_op(
-            target,
-            left,
-            right,
-            code,
-            needs_floor_decl,
-            needs_div_guard,
-            *rhs_const,
-        ),
+        } => floor_div_op(target, left, right, code, decls, *rhs_const),
     }
 }
 
-pub(super) fn mod_regs(n: &NumRegsRhs, code: &mut String, needs_div_guard: &mut bool) {
+pub(super) fn mod_regs(n: &NumRegsRhs, code: &mut String, decls: &mut Used) {
     match n {
         NumRegsRhs::Int {
             target,
             left,
             right,
             rhs_const,
-        } => mod_op(target, left, right, code, needs_div_guard, *rhs_const),
+        } => mod_op(target, left, right, code, decls, *rhs_const),
         NumRegsRhs::Float {
             target,
             left,
             right,
             rhs_const,
-        } => mod_op(target, left, right, code, needs_div_guard, *rhs_const),
+        } => mod_op(target, left, right, code, decls, *rhs_const),
     }
 }
 
@@ -86,7 +66,7 @@ pub(super) fn cmp_regs(
     int_cond: &str,
     flt_cond: &str,
     code: &mut String,
-    needs_any_eq_decl: &mut bool,
+    decls: &mut Used,
 ) {
     match c {
         CmpRegs::Int {
@@ -119,7 +99,7 @@ pub(super) fn cmp_regs(
             left,
             right,
         } => {
-            *needs_any_eq_decl = true;
+            decls.need(SymId::AnyEq);
             code.push_str(&format!(
                 "  %a{}.eq = call i32 @alm_any_eq(i128 %v{}, i128 %v{})\n\
                    %v{} = icmp ne i32 %a{}.eq, 0\n",
@@ -180,12 +160,11 @@ fn floor_div_op<N: Repr>(
     left: &Reg<N>,
     right: &Reg<N>,
     code: &mut String,
-    needs_floor_decl: &mut bool,
-    needs_div_guard: &mut bool,
+    decls: &mut Used,
     rhs_const: Option<i64>,
 ) {
     if N::IS_FLOAT {
-        *needs_floor_decl = true;
+        decls.need(SymId::Floor);
         code.push_str(&format!(
             "  %t{}.0 = fdiv double %v{}, %v{}\n",
             target.id, left.id, right.id
@@ -198,7 +177,7 @@ fn floor_div_op<N: Repr>(
         let divsr: String = match rhs_const {
             Some(k) if k != 0 => format!("%v{right}", right = right.id),
             _ => {
-                *needs_div_guard = true;
+                decls.need(SymId::DivZeroGuard);
                 code.push_str(&format!(
                     "  call void @alm_div_zero_guard(i64 %v{})\n",
                     right.id
@@ -254,7 +233,7 @@ fn mod_op<N: Repr>(
     left: &Reg<N>,
     right: &Reg<N>,
     code: &mut String,
-    needs_div_guard: &mut bool,
+    decls: &mut Used,
     rhs_const: Option<i64>,
 ) {
     if N::IS_FLOAT {
@@ -302,7 +281,7 @@ fn mod_op<N: Repr>(
         let divsr: String = match rhs_const {
             Some(k) if k != 0 => format!("%v{right}", right = right.id),
             _ => {
-                *needs_div_guard = true;
+                decls.need(SymId::DivZeroGuard);
                 code.push_str(&format!(
                     "  call void @alm_div_zero_guard(i64 %v{})\n",
                     right.id

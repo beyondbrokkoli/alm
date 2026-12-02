@@ -1,7 +1,9 @@
 //! The table cell emitters — mirror `backend.rs` @ 87aca4c: `emit_move`
-//! (1118–1128), the cell dispatch (1131–1366), `TableDecls` and the
-//! get, set and fast-set emitters with `checked_store` (1506–1774), and
-//! the fast-store tail test (2059–2099). (`L8_DESIGN.md` §3.)
+//! (1118–1128), the cell dispatch (1131–1366), the get, set and fast-set
+//! emitters with `checked_store` (1506–1774), and the fast-store tail
+//! test (2059–2099). Mirror's `TableDecls` (1506–1517) is the used-set
+//! since 8.2: a seam here `need`s its symbol by id (`decls.rs`).
+//! (`L8_DESIGN.md` §3.)
 //!
 //! The port's one structural delta lives here. Mirror's fourteen
 //! `CellSet`/`CellSetFast` arms are 194 lines of identical forwarding,
@@ -13,6 +15,7 @@
 //! `ptr` storage, 8 bytes, unpacked, not a register face. The generic
 //! emitters are verbatim.
 use crate::abi::ALM_TABLE_MODE_OFFSET;
+use crate::backend::decls::{SymId, Used};
 use crate::ir::{
     AnyReg, BlockId, CellGet, Int, MoveRegs, Ptr, Reg, Repr, StoreAttrs, StoreFace, TableKey,
     TypedReg,
@@ -38,39 +41,39 @@ pub(super) fn emit_cell_get(
     allocas: &mut String,
     code: &mut String,
     seam: usize,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) {
     match g {
         CellGet::Int {
             target,
             table,
             index,
-        } => emit_table_get(target, table, index, allocas, code, seam, tbl_decls),
+        } => emit_table_get(target, table, index, allocas, code, seam, decls),
         CellGet::Float {
             target,
             table,
             index,
-        } => emit_table_get(target, table, index, allocas, code, seam, tbl_decls),
+        } => emit_table_get(target, table, index, allocas, code, seam, decls),
         CellGet::Bool {
             target,
             table,
             index,
-        } => emit_table_get(target, table, index, allocas, code, seam, tbl_decls),
+        } => emit_table_get(target, table, index, allocas, code, seam, decls),
         CellGet::Ptr {
             target,
             table,
             index,
-        } => emit_table_get(target, table, index, allocas, code, seam, tbl_decls),
+        } => emit_table_get(target, table, index, allocas, code, seam, decls),
         CellGet::Byte {
             target,
             table,
             index,
-        } => emit_table_get(target, table, index, allocas, code, seam, tbl_decls),
+        } => emit_table_get(target, table, index, allocas, code, seam, decls),
         CellGet::Any {
             target,
             table,
             index,
-        } => emit_table_get(target, table, index, allocas, code, seam, tbl_decls),
+        } => emit_table_get(target, table, index, allocas, code, seam, decls),
     }
 }
 
@@ -85,7 +88,7 @@ pub(super) fn emit_cell_set(
     allocas: &mut String,
     code: &mut String,
     seam: usize,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) {
     // The attribute is the ownership proof: a row store's refused
     // write reclaims its child through the row symbol; a handle
@@ -95,9 +98,7 @@ pub(super) fn emit_cell_set(
     // instantiated per arm, and the arm is the value's repr alone.
     macro_rules! store {
         ($value:expr) => {
-            emit_table_set(
-                table, key, $value, row_symbol, allocas, code, seam, tbl_decls,
-            )
+            emit_table_set(table, key, $value, row_symbol, allocas, code, seam, decls)
         };
     }
     match &value.reg {
@@ -125,7 +126,7 @@ pub(super) fn emit_cell_set_fast(
     code: &mut String,
     seam: usize,
     needs_hdr_md: &mut bool,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) {
     let row_symbol = attrs.face == Some(StoreFace::Row);
     macro_rules! store {
@@ -141,7 +142,7 @@ pub(super) fn emit_cell_set_fast(
                 code,
                 seam,
                 needs_hdr_md,
-                tbl_decls,
+                decls,
             )
         };
     }
@@ -156,19 +157,6 @@ pub(super) fn emit_cell_set_fast(
     }
 }
 
-#[derive(Default)]
-pub(super) struct TableDecls {
-    pub(super) get: bool,
-    pub(super) set: bool,
-    pub(super) set_row: bool,
-    pub(super) get_any: bool,
-    pub(super) set_any: bool,
-    pub(super) get_skey: bool,
-    pub(super) set_skey: bool,
-    pub(super) get_any_skey: bool,
-    pub(super) set_any_skey: bool,
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_table_get<E: Repr>(
     target: &Reg<E>,
@@ -177,15 +165,15 @@ pub(super) fn emit_table_get<E: Repr>(
     allocas: &mut String,
     code: &mut String,
     seam: usize,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) {
     let (sym, flag) = match (E::REG_FACE, index) {
-        (true, TableKey::Int(_)) => ("alm_tbl_get_any", &mut tbl_decls.get_any),
-        (true, TableKey::Str(_)) => ("alm_tbl_get_any_skey", &mut tbl_decls.get_any_skey),
-        (false, TableKey::Int(_)) => ("alm_tbl_get", &mut tbl_decls.get),
-        (false, TableKey::Str(_)) => ("alm_tbl_get_skey", &mut tbl_decls.get_skey),
+        (true, TableKey::Int(_)) => ("alm_tbl_get_any", SymId::TblGetAny),
+        (true, TableKey::Str(_)) => ("alm_tbl_get_any_skey", SymId::TblGetAnySkey),
+        (false, TableKey::Int(_)) => ("alm_tbl_get", SymId::TblGet),
+        (false, TableKey::Str(_)) => ("alm_tbl_get_skey", SymId::TblGetSkey),
     };
-    *flag = true;
+    decls.need(flag);
     if E::REG_FACE {
         code.push_str(&format!(
             "  %v{target} = call i128 @{sym}(ptr %v{table}, i64 %v{index})\n",
@@ -239,7 +227,7 @@ pub(super) fn emit_table_set_fast<E: Repr>(
     code: &mut String,
     seam: usize,
     needs_hdr_md: &mut bool,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) {
     *needs_hdr_md = true;
     let ety = E::storage();
@@ -289,7 +277,7 @@ pub(super) fn emit_table_set_fast<E: Repr>(
                    {checked}\
                    br label %b{cont}\n",
                 val_cast = val_cast,
-                checked = checked_store::<E>(f, table, index, &val_use, ety, row_symbol, tbl_decls),
+                checked = checked_store::<E>(f, table, index, &val_use, ety, row_symbol, decls),
                 cont = cont
             ));
         }
@@ -309,7 +297,7 @@ pub(super) fn emit_table_set_fast<E: Repr>(
                    {checked}\
                    br label %b{cont}\n",
                 val_cast = val_cast,
-                checked = checked_store::<E>(f, table, index, &val_use, ety, row_symbol, tbl_decls),
+                checked = checked_store::<E>(f, table, index, &val_use, ety, row_symbol, decls),
                 mode = ALM_TABLE_MODE_OFFSET,
                 f = f,
                 table = table.id,
@@ -330,10 +318,10 @@ fn checked_store<E: Repr>(
     val_use: &str,
     ety: &str,
     row_symbol: bool,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) -> String {
     if E::REG_FACE {
-        tbl_decls.set_any = true;
+        decls.need(SymId::TblSetAny);
         format!(
             "  call void @alm_tbl_set_any(ptr %v{table}, i64 %v{index}, i128 {v})\n",
             table = table.id,
@@ -346,10 +334,10 @@ fn checked_store<E: Repr>(
         // but the symbol still names the face, keeping the ownership
         // contract whole if the gate ever drifts.
         let sym = if row_symbol {
-            tbl_decls.set_row = true;
+            decls.need(SymId::TblSetRow);
             "alm_tbl_set_row"
         } else {
-            tbl_decls.set = true;
+            decls.need(SymId::TblSet);
             "alm_tbl_set"
         };
         format!(
@@ -374,20 +362,20 @@ pub(super) fn emit_table_set<E: Repr>(
     allocas: &mut String,
     code: &mut String,
     seam: usize,
-    tbl_decls: &mut TableDecls,
+    decls: &mut Used,
 ) {
     let (sym, flag) = match (E::REG_FACE, index) {
-        (true, TableKey::Int(_)) => ("alm_tbl_set_any", &mut tbl_decls.set_any),
-        (true, TableKey::Str(_)) => ("alm_tbl_set_any_skey", &mut tbl_decls.set_any_skey),
+        (true, TableKey::Int(_)) => ("alm_tbl_set_any", SymId::TblSetAny),
+        (true, TableKey::Str(_)) => ("alm_tbl_set_any_skey", SymId::TblSetAnySkey),
         // An integer key can be refused; the row symbol carries the
         // ownership proof. String keys live in the reserved positive
         // range, so the skey path has no refuse arm and one symbol
         // serves both faces.
-        (false, TableKey::Int(_)) if row_symbol => ("alm_tbl_set_row", &mut tbl_decls.set_row),
-        (false, TableKey::Int(_)) => ("alm_tbl_set", &mut tbl_decls.set),
-        (false, TableKey::Str(_)) => ("alm_tbl_set_skey", &mut tbl_decls.set_skey),
+        (false, TableKey::Int(_)) if row_symbol => ("alm_tbl_set_row", SymId::TblSetRow),
+        (false, TableKey::Int(_)) => ("alm_tbl_set", SymId::TblSet),
+        (false, TableKey::Str(_)) => ("alm_tbl_set_skey", SymId::TblSetSkey),
     };
-    *flag = true;
+    decls.need(flag);
     if E::REG_FACE {
         code.push_str(&format!(
             "  call void @{sym}(ptr %v{table}, i64 %v{index}, i128 %v{value})\n",
@@ -429,7 +417,8 @@ pub(super) fn emit_table_set<E: Repr>(
 
 #[cfg(test)]
 mod fast_store_tail_tests {
-    use super::{TableDecls, emit_table_set_fast};
+    use super::emit_table_set_fast;
+    use crate::backend::decls::Used;
     use crate::backend::seams::assert_labels_closed;
     use crate::ir::{Int, Ptr, Reg};
     use crate::shape::LayoutVerdict;
@@ -442,7 +431,7 @@ mod fast_store_tail_tests {
         let mut allocas = String::new();
         let mut code = String::new();
         let mut hdr_md = false;
-        let mut tbl_decls = TableDecls::default();
+        let mut decls = Used::default();
         emit_table_set_fast::<Int>(
             &table,
             &index,
@@ -454,7 +443,7 @@ mod fast_store_tail_tests {
             &mut code,
             7,
             &mut hdr_md,
-            &mut tbl_decls,
+            &mut decls,
         );
         assert_eq!(code.matches("br label %b5").count(), 2);
         assert!(!code.contains("cont:"));

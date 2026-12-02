@@ -1,7 +1,8 @@
-//! L7.5's single-site seam pins (`L7_DESIGN.md` §9, `L7_BRIEF_7.5.md` §3):
-//! the four seams L13 (`--len=run`) will edit, each pinned to one site so
-//! the leg fails loudly the day a second site appears, plus the fifth
-//! reading for the `Instruction` seal (law 4).
+//! L7.5 and L8.2's single-site seam pins (`L7_DESIGN.md` §9,
+//! `L7_BRIEF_7.5.md` §3, `L8_DESIGN.md` §2): the seams L13 (`--len=run`)
+//! will edit across lowerer and backend, each pinned to one site so the
+//! leg fails loudly the day a second site appears, plus the `Instruction`
+//! seal (L7 law 4) and the `RT_ABI` registry's single-table law (L8.2).
 //!
 //! This is the first leg that reads `src/` directly through
 //! `env!("CARGO_MANIFEST_DIR")` (the others read goldens and cases).
@@ -560,4 +561,68 @@ fn seal_instruction_constructed_only_in_ir_bridges() {
         !inside.is_empty(),
         "expected `Instruction(` mints inside src/ir/instr/bridges.rs"
     );
+}
+
+#[test]
+fn seam_5_backend_table_len_single_site() {
+    let matches = scan_dir("src/backend", |_, _, line| {
+        contains_word_prefix(line, "Instr::TableLen")
+    });
+    assert_eq!(
+        matches.len(),
+        1,
+        "L8.2 / L13 seam: `Instr::TableLen` in src/backend must appear on exactly 1 line:\n{}",
+        format_hits(&matches)
+    );
+    assert_eq!(matches[0].file, "src/backend/mod.rs");
+
+    let needs = scan_dir("src/backend", |_, _, line| {
+        contains_word_prefix(line, "SymId::TblLen")
+    });
+    // One `need(SymId::TblLen)` in `mod.rs`; the registry row itself in
+    // `decls.rs` writes the bare variant `TblLen`.
+    assert_eq!(
+        needs.len(),
+        1,
+        "L8.2 / L13 seam: `SymId::TblLen` in src/backend must appear on exactly 1 line:\n{}",
+        format_hits(&needs)
+    );
+    assert_eq!(needs[0].file, "src/backend/mod.rs");
+
+    let mod_lines = read_code_lines("src/backend/mod.rs");
+    let (start, end) = fn_body_range("src/backend/mod.rs", &mod_lines, "pub fn generate_llvm_ir(");
+    for hit in matches.iter().chain(needs.iter()) {
+        assert!(
+            (start..=end).contains(&hit.line),
+            "backend len site ({}:{}: {}) must be inside `generate_llvm_ir` ({start}..={end})",
+            hit.file,
+            hit.line,
+            hit.text
+        );
+    }
+}
+
+#[test]
+fn seam_6_rt_abi_registry_is_one_table_and_one_head() {
+    let tables = scan_dir("src/backend", |_, _, line| {
+        contains_word_prefix(line, "pub const RT_ABI")
+    });
+    assert_eq!(
+        tables.len(),
+        1,
+        "L8.2 P2(b): `pub const RT_ABI` must be defined at exactly 1 site:\n{}",
+        format_hits(&tables)
+    );
+    assert_eq!(tables[0].file, "src/backend/decls.rs");
+
+    let heads = scan_dir("src/backend", |rel, _, line| {
+        rel != "src/backend/decls.rs" && line.contains(".head()")
+    });
+    assert_eq!(
+        heads.len(),
+        1,
+        "L8.2 P2(b): `.head()` outside decls.rs must be called at exactly 1 site:\n{}",
+        format_hits(&heads)
+    );
+    assert_eq!(heads[0].file, "src/backend/mod.rs");
 }
