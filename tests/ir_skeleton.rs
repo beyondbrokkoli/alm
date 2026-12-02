@@ -200,15 +200,11 @@ fn the_lock_census_is_what_was_measured() {
 }
 
 #[test]
-fn the_len_family_locks_are_not_the_oracles() {
-    // [unhook 14.2] The drift receipt, inverted to the current truth:
-    // alm's len locks are the 13.0 run-surface mints in alm's own lock
-    // store — the run law's `border_set` is in them and the pre-13.0
-    // `_ns`/`_b` symbol duplicates are not. The frozen oracle compiles
-    // the same bytes on the default surface (its argv never carries
-    // `--len`) and mints no border law at all — the run surface is
-    // alm-only, and this pin keeps that boundary visible until the
-    // oracle targets retire.
+fn the_len_family_locks_carry_the_run_surface_symbols() {
+    // [unhook 14.4] The run-surface lock pin, oracle-free: alm's len
+    // locks are the 13.0 run-surface mints in alm's own lock store —
+    // the run law's `border_set` is in them and the pre-13.0 `_ns`/`_b`
+    // symbol duplicates are not.
     let lock = common::lock_skeleton_lenient("len_runtime_border");
     for (sym, n) in [
         ("alm_tbl_border_set", 1),
@@ -224,19 +220,6 @@ fn the_len_family_locks_are_not_the_oracles() {
     assert!(
         !lock.symbols.contains_key("alm_tbl_set_b"),
         "lock alm_tbl_set_b"
-    );
-
-    let name = "len_runtime_border.lua";
-    let source = std::fs::read_to_string(common::cases_dir().join(name))
-        .unwrap_or_else(|e| panic!("{name} unreadable: {e}"));
-    let fresh = common::oracle_ir(name, &source);
-    let oracle = common::ll_skeleton(&fresh);
-    for (sym, n) in [("alm_tbl_reserve", 1), ("alm_tbl_set", 4)] {
-        assert_eq!(oracle.symbols.get(sym), Some(&n), "oracle {sym}");
-    }
-    assert!(
-        !oracle.symbols.contains_key("alm_tbl_border_set"),
-        "the oracle minted the run law's border_set"
     );
 }
 

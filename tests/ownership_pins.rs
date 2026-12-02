@@ -19,8 +19,8 @@ mod common;
 use alm::ast::{BinOp, Expr, NodeId, Stmt};
 use alm::shape::ShapeFacts;
 use common::{
-    analyze_with_lever, cases_dir, count_exit_families, ir_skeleton, lowered, oracle_exit_counts,
-    oracle_verdict, section, site_of, xfail,
+    analyze_with_lever, cases_dir, count_exit_families, ir_skeleton, lowered, section, site_of,
+    xfail,
 };
 
 const T1: &str = "local f = function() return {1, 2} end\n\
@@ -191,10 +191,6 @@ fn t1_stmt_temp_index_base() {
     );
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(
-        oracle_exit_counts("t1_stmt_temp_index_base.lua", T1).stmt_temp,
-        3
-    );
     assert_ir_skeleton("t1_stmt_temp_index_base.lua", T1);
 }
 
@@ -208,10 +204,6 @@ fn t2_ctor_escapes_into_binding() {
     assert!(section(&dump, "stmt-temp-frees").is_empty());
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(
-        oracle_exit_counts("t2_ctor_escapes_into_binding.lua", T2).stmt_temp,
-        0
-    );
     assert_ir_skeleton("t2_ctor_escapes_into_binding.lua", T2);
 }
 
@@ -229,10 +221,6 @@ fn t3_index_base_scans_as_dies() {
     );
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(
-        oracle_exit_counts("t3_index_base_scans_as_dies.lua", T3).stmt_temp,
-        1
-    );
     assert_ir_skeleton("t3_index_base_scans_as_dies.lua", T3);
 }
 
@@ -254,10 +242,6 @@ fn t4_len_and_binary_operands() {
     );
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(
-        oracle_exit_counts("t4_len_and_binary_operands.lua", T4).stmt_temp,
-        2
-    );
     assert_ir_skeleton("t4_len_and_binary_operands.lua", T4);
 }
 
@@ -280,7 +264,6 @@ fn t5_call_arg_fates() {
     );
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(oracle_exit_counts("t5_call_arg_fates.lua", T5).stmt_temp, 2);
     assert_ir_skeleton("t5_call_arg_fates.lua", T5);
 }
 
@@ -309,9 +292,6 @@ fn t6_and_or_arm_law() {
     freed.sort_unstable();
     freed.dedup();
     assert_eq!(freed.len(), 4, "the four operands free four distinct ctors");
-    let oracle = oracle_exit_counts("t6_and_or_arm_law.lua", T6);
-    assert_eq!(oracle.arm_temp, 4);
-    assert_eq!(oracle.stmt_temp, 0);
     assert_ir_skeleton("t6_and_or_arm_law.lua", T6);
 }
 
@@ -333,9 +313,6 @@ fn t7_cond_temps() {
     );
     assert!(section(&dump, "stmt-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    let oracle = oracle_exit_counts("t7_cond_temps.lua", T7);
-    assert_eq!(oracle.cond_temp, 2);
-    assert_eq!(oracle.stmt_temp, 0);
     assert_ir_skeleton("t7_cond_temps.lua", T7);
 }
 
@@ -357,10 +334,6 @@ fn t8_fn_bodies_replan_recursively() {
     );
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(
-        oracle_exit_counts("t8_fn_bodies_replan_recursively.lua", T8).stmt_temp,
-        2
-    );
     assert_ir_skeleton("t8_fn_bodies_replan_recursively.lua", T8);
 }
 
@@ -409,10 +382,6 @@ fn t9_deepfree_pruning() {
     );
     assert!(section(&dump, "cond-temp-frees").is_empty());
     assert!(section(&dump, "arm-temp-frees").is_empty());
-    assert_eq!(
-        oracle_exit_counts("t9_deepfree_pruning.lua", T9).stmt_temp,
-        1
-    );
     assert_ir_skeleton("t9_deepfree_pruning.lua", T9);
 }
 
@@ -439,9 +408,6 @@ fn l1_control_arm_temp_under_record_ctor() {
     );
     assert_eq!(facts.arm_temp_frees.len(), 1);
     assert!(facts.cond_temp_frees.is_empty());
-    let oracle = oracle_exit_counts("l1_control_arm_temp_under_record_ctor.lua", L1_CONTROL);
-    assert_eq!(oracle.arm_temp, 1);
-    assert_eq!(oracle.stmt_temp, 0);
     assert_ir_skeleton("l1_control_arm_temp_under_record_ctor.lua", L1_CONTROL);
 }
 
@@ -465,12 +431,6 @@ fn l1_lease_field_obj_arm_scan() {
     );
     assert_eq!(facts.stmt_temp_frees.len(), 1);
     assert!(facts.cond_temp_frees.is_empty());
-    // (The oracle's arm count here is the bug's own number — it is
-    // deliberately not asserted.)
-    assert_eq!(
-        oracle_exit_counts("l1_field_obj_arm_scan.lua", L1).stmt_temp,
-        1
-    );
     let (operand, ctor) = leased_arm(obj);
     let site = [site_of(&facts, ctor)];
     xfail("field-obj-arm-scan", || {
@@ -739,8 +699,6 @@ fn s1_do_plain_free() {
     );
     assert!(root_exit(&dump).is_empty());
     assert!(facts.root_exit_frees.is_empty());
-    let oracle = oracle_exit_counts("s1_do_plain_free.lua", S1);
-    assert_eq!((oracle.do_exit, oracle.root_exit), (1, 0));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (1, 0));
     assert_ir_skeleton("s1_do_plain_free.lua", S1);
@@ -770,8 +728,6 @@ fn s2_while_body_scope_free() {
         }]
     );
     assert!(root_exit(&dump).is_empty());
-    let oracle = oracle_exit_counts("s2_while_body_scope_free.lua", S2);
-    assert_eq!((oracle.do_exit, oracle.root_exit), (1, 0));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (1, 0));
     assert_ir_skeleton("s2_while_body_scope_free.lua", S2);
@@ -807,8 +763,6 @@ fn s3_if_arm_scope_free() {
         "the then arm and the else arm"
     );
     assert!(root_exit(&dump).is_empty());
-    let oracle = oracle_exit_counts("s3_if_arm_scope_free.lua", S3);
-    assert_eq!((oracle.do_exit, oracle.root_exit), (1, 0));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (1, 0));
     assert_ir_skeleton("s3_if_arm_scope_free.lua", S3);
@@ -838,8 +792,6 @@ fn s4_root_drain() {
             },
         ]
     );
-    let oracle = oracle_exit_counts("s4_root_drain.lua", S4);
-    assert_eq!((oracle.do_exit, oracle.root_exit), (2, 2));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (2, 2));
     assert_ir_skeleton("s4_root_drain.lua", S4);
@@ -884,8 +836,6 @@ fn s5_housed_origin_defers_fire_with_keeps() {
             keeps: vec![format!("ghost {ghost}")],
         }]
     );
-    let oracle = oracle_exit_counts("s5_housed_origin_defers_fire_with_keeps.lua", S5);
-    assert_eq!((oracle.do_exit, oracle.root_exit), (2, 1));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.do_exit, mine.root_exit), (2, 1));
     assert_ir_skeleton("s5_housed_origin_defers_fire_with_keeps.lua", S5);
@@ -934,11 +884,6 @@ fn s6_scope_exit_claim_read_refused() {
         Err((_stage, text)) => assert_eq!(text, REFUSED),
         Ok(dump) => panic!("the pipeline accepts S6:\n{dump}"),
     }
-    // The oracle's refusal, byte for byte: exit status 1, and one
-    // stderr line once the trace pokes are filtered.
-    let (accepted, stderr) = oracle_verdict("s6_scope_exit_claim_read_refused.lua", S6);
-    assert!(!accepted, "the oracle accepts S6: {stderr:?}");
-    assert_eq!(stderr, [REFUSED.to_string()]);
 }
 
 #[test]
@@ -1001,11 +946,6 @@ fn s8_arm_split_do_exit() {
     assert!(facts.arm_root_exit_frees.is_empty());
     // The tag the split rides is the join's own fact.
     assert_eq!(section(&dump, "join-tags"), ["  @line 4 -> false"]);
-    let oracle = oracle_exit_counts("s8_arm_split_do_exit.lua", S8);
-    assert_eq!(
-        (oracle.arm_split, oracle.do_exit, oracle.root_exit),
-        (1, 1, 0)
-    );
     let mine = count_exit_families(&facts);
     assert_eq!((mine.arm_split, mine.do_exit, mine.root_exit), (1, 1, 0));
     // The arm-split lists' one do-exit witness (`L7_PORT_MAP.md` §8):
@@ -1057,11 +997,6 @@ fn s9_arm_split_root() {
     }
     assert!(facts.arm_do_exit_frees.is_empty());
     assert_eq!(section(&dump, "join-tags"), ["  @line 3 -> false"]);
-    let oracle = oracle_exit_counts("s9_arm_split_root.lua", S9);
-    assert_eq!(
-        (oracle.arm_split, oracle.do_exit, oracle.root_exit),
-        (1, 1, 1)
-    );
     let mine = count_exit_families(&facts);
     assert_eq!((mine.arm_split, mine.do_exit, mine.root_exit), (1, 1, 1));
     // The arm-split lists' one root-drain witness (`L7_PORT_MAP.md` §8).
@@ -1163,31 +1098,11 @@ fn e1_return_path_frees() {
     // reads (the entry 6.1 could not mint).
     let text = case("29_pin_return_path_frees.lua");
     let (_, facts) = common::facts_of(&text);
-    let oracle = oracle_exit_counts("29_pin_return_path_frees.lua", &text);
-    assert_eq!(
-        (
-            oracle.ret_path,
-            oracle.ret_keep,
-            oracle.stmt_temp,
-            oracle.root_exit,
-        ),
-        (1, 3, 2, 1)
-    );
-    assert!(
-        oracle.do_exit <= 3,
-        "the oracle poked {} do-exit frees",
-        oracle.do_exit
-    );
     let mine = count_exit_families(&facts);
     assert_eq!(
-        (mine.ret_path, mine.ret_keep, mine.stmt_temp, mine.root_exit,),
-        (
-            oracle.ret_path,
-            oracle.ret_keep,
-            oracle.stmt_temp,
-            oracle.root_exit,
-        ),
-        "alm's four families against the oracle's pokes"
+        (mine.ret_path, mine.ret_keep, mine.stmt_temp, mine.root_exit),
+        (1, 3, 2, 1),
+        "alm's four families on 29_pin_return_path_frees"
     );
     assert_eq!(mine.do_exit, 3, "two scope deaths and the root drain");
 }
@@ -1231,8 +1146,6 @@ fn e2_boundary_return() {
     assert!(section(&dump, "break-path-frees").is_empty());
     assert_eq!(facts.ret_path_frees.len(), 1, "one key — the return's");
     assert_eq!(facts.ret_path_keep_frees.len(), 1, "one key — the return's");
-    let oracle = oracle_exit_counts("e2_boundary_return.lua", E2);
-    assert_eq!((oracle.ret_path, oracle.ret_keep), (1, 1));
     let mine = count_exit_families(&facts);
     assert_eq!((mine.ret_path, mine.ret_keep), (1, 1));
     assert_ir_skeleton("e2_boundary_return.lua", E2);
@@ -1278,8 +1191,6 @@ fn e4_break_path() {
     assert!(section(&dump, "ret-path-frees").is_empty());
     assert!(section(&dump, "ret-path-keep-frees").is_empty());
     assert!(section(&dump, "ret-path-keep-temps").is_empty());
-    let oracle = oracle_exit_counts("e4_break_path.lua", E4);
-    assert_eq!(oracle.ret_path, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.ret_path, 1);
     assert_ir_skeleton("e4_break_path.lua", E4);
@@ -1311,8 +1222,6 @@ fn e4_twin_corpus_break_on_inclusive_limit() {
         "the break frees a ctor born with `child` on line 12: {}",
         freed.site
     );
-    let oracle = oracle_exit_counts(NAME, &text);
-    assert_eq!(oracle.ret_path, 1);
 }
 
 #[test]
@@ -1351,8 +1260,6 @@ fn e5_return_keep_temps_ctor_base() {
         "the base is kept, not freed as a temp:\n{}",
         dump
     );
-    let oracle = oracle_exit_counts("e5_return_keep_temps_ctor_base.lua", E5);
-    assert_eq!(oracle.ret_keep, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.ret_keep, 1);
     assert_ir_skeleton("e5_return_keep_temps_ctor_base.lua", E5);
@@ -1373,8 +1280,6 @@ fn e6_scalar_return_temps() {
         [site_born_at(&dump, 1)]
     );
     assert!(section(&dump, "ret-path-keep-temps").is_empty());
-    let oracle = oracle_exit_counts("e6_scalar_return_temps.lua", E6);
-    assert_eq!(oracle.stmt_temp, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.stmt_temp, 1);
     assert_ir_skeleton("e6_scalar_return_temps.lua", E6);
@@ -1413,8 +1318,6 @@ fn e8_fn_scope_exit_localdecl() {
         section(&dump, "fn-scope-keys"),
         ["  fn @line 1 -> (@line 1, arm 2)"]
     );
-    let oracle = oracle_exit_counts("e8_fn_scope_exit_localdecl.lua", E8);
-    assert_eq!(oracle.do_exit, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.do_exit, 1);
     assert_ir_skeleton("e8_fn_scope_exit_localdecl.lua", E8);
@@ -1451,8 +1354,6 @@ fn e9_fn_scope_exit_assignment() {
         section(&dump, "fn-scope-keys"),
         ["  fn @line 2 -> (@line 2, arm 2)"]
     );
-    let oracle = oracle_exit_counts("e9_fn_scope_exit_assignment.lua", E9);
-    assert_eq!(oracle.do_exit, 1);
     let mine = count_exit_families(&facts);
     assert_eq!(mine.do_exit, 1);
     assert_ir_skeleton("e9_fn_scope_exit_assignment.lua", E9);

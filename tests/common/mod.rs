@@ -18,7 +18,6 @@ use alm::source::SourceFile;
 use alm::surface::{Flag, Surface};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn cases_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("ALM_CASES_DIR") {
@@ -28,15 +27,6 @@ pub fn cases_dir() -> PathBuf {
     // oracle's frozen copy is a strict subset (the superset proof:
     // mirror-only = ∅, alm-only = len_reserve_default_surface.lua).
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cases")
-}
-
-/// The frozen oracle's repo root — mirror `87aca4c`. Only the oracle
-/// binary and its trace registry may derive from this; every
-/// oracle-consuming target retires by 14.5 and this helper dies with
-/// them (the last `mirror_experimental` references outside doc
-/// comments).
-pub fn oracle_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mirror_experimental")
 }
 
 /// The module tree the corpus's require cases anchor against (the
@@ -450,190 +440,6 @@ impl ExitCounts {
     }
 }
 
-/// The trace registry's slot ids by signal name: `<slot> <NAME> <tier>
-/// <text>` rows, comments and blanks ignored. Slots are looked up by
-/// name, never hard-coded.
-fn trace_slots(registry: &str) -> BTreeMap<&str, u8> {
-    registry
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .filter_map(|l| {
-            let mut fields = l.split_whitespace();
-            let slot = fields.next()?.parse().ok()?;
-            Some((fields.next()?, slot))
-        })
-        .collect()
-}
-
-/// Decodes the compiler trace plate: `fired` and `capacity` (u32,
-/// little-endian), then the ring — one slot id per poke. A ring that
-/// wrapped is rotated, so it fails loudly instead of counting a
-/// truncated chronology (no corpus case wraps; the busiest records
-/// 3,555 of 8,192).
-fn plate_pokes(plate: &[u8]) -> BTreeMap<u8, u32> {
-    let word =
-        |at: usize| u32::from_le_bytes(plate[at..at + 4].try_into().expect("a plate header word"));
-    assert!(
-        plate.len() >= 8,
-        "the trace plate is {} bytes — truncated",
-        plate.len()
-    );
-    let (fired, capacity) = (word(0), word(4));
-    assert!(
-        fired <= capacity,
-        "the oracle's trace plate wrapped: {fired} pokes in a ring of {capacity}"
-    );
-    assert_eq!(
-        plate.len(),
-        8 + capacity as usize,
-        "the trace plate is {} bytes, not 8 + {capacity}",
-        plate.len()
-    );
-    let mut pokes: BTreeMap<u8, u32> = BTreeMap::new();
-    for &slot in &plate[8..8 + fired as usize] {
-        *pokes.entry(slot).or_insert(0) += 1;
-    }
-    pokes
-}
-
-/// One oracle run: the process's output and the scratch directory it
-/// ran in — the plate lands there, and the caller removes it once the
-/// run is read.
-struct OracleRun {
-    out: std::process::Output,
-    scratch: PathBuf,
-}
-
-/// Spawns the oracle on one program (L6_HARNESS.md §2): a corpus file
-/// compiles from its own path; anything else is `name` written into a
-/// scratch directory, so a pin can pass its source. One directory per
-/// run — the plate lands in the oracle's working directory, so two
-/// runs sharing one would read each other's plate (the pins call this
-/// in parallel). The run takes the case's FLAGS, the module root, core
-/// limit 0 (the oracle aborts by design on 17 cases) and no watcher
-/// variables.
-fn run_oracle(name: &str, text: &str) -> OracleRun {
-    let binary = oracle_dir().join("target/release/alm");
-    assert!(
-        binary.is_file(),
-        "the frozen oracle is missing — rebuild it: \
-         (cd ../mirror_experimental && cargo build --release)"
-    );
-
-    static RUNS: AtomicU64 = AtomicU64::new(0);
-    let scratch = std::env::temp_dir().join(format!(
-        "alm_l6_oracle_scratch_{}_{}",
-        std::process::id(),
-        RUNS.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&scratch).expect("oracle scratch dir");
-
-    let own_path = cases_dir().join(name);
-    let file = if own_path.is_file() {
-        own_path
-    } else {
-        let written = scratch.join(name);
-        if let Some(parent) = written.parent() {
-            std::fs::create_dir_all(parent).expect("oracle input dir");
-        }
-        std::fs::write(&written, text).expect("write the oracle's input");
-        written
-    };
-
-    // [unhook 14.2] The oracle's surface boundary: mirror `87aca4c`
-    // predates `--len` (13.0's alm-only law), so its argv never
-    // carries one — the oracle compiles the default surface of the
-    // same bytes.
-    let flags = oracle_flags_of(text);
-    let out = std::process::Command::new("sh")
-        .args(["-c", "ulimit -c 0 && exec \"$@\"", "sh"])
-        .arg(&binary)
-        .args(&flags)
-        .arg(format!("--module-root={}", module_root().display()))
-        .arg(&file)
-        .current_dir(&scratch)
-        .env_remove("ALM_OMNI")
-        .env_remove("ALM_OMNI_STRICT")
-        // The sidecar law: the oracle's module binds its own sidecar
-        // via its baked RUNPATH, never this tree's.
-        .env_remove("LD_LIBRARY_PATH")
-        .output()
-        .unwrap_or_else(|e| panic!("running the oracle {} failed: {e}", binary.display()));
-    OracleRun { out, scratch }
-}
-
-/// The oracle's own count of the exit facts it minted for one program
-/// (L6_HARNESS.md §3). mirror has no facts dump, but it writes a
-/// trace plate unconditionally and the exit-family slots are poked
-/// only from `exits.rs`.
-pub fn oracle_exit_counts(name: &str, text: &str) -> ExitCounts {
-    let OracleRun { out, scratch } = run_oracle(name, text);
-    let plate = std::fs::read(scratch.join(".alm_trace.bin")).unwrap_or_else(|e| {
-        panic!(
-            "the oracle left no trace plate ({}): {e} — exit {out:?}",
-            scratch.display()
-        )
-    });
-    let _ = std::fs::remove_dir_all(&scratch);
-
-    let registry_path = oracle_dir().join("trace_signals.txt");
-    let registry = std::fs::read_to_string(&registry_path)
-        .unwrap_or_else(|e| panic!("{} unreadable: {e}", registry_path.display()));
-    let slots = trace_slots(&registry);
-    let pokes = plate_pokes(&plate);
-    let count = |signal: &str| {
-        let slot = slots
-            .get(signal)
-            .unwrap_or_else(|| panic!("the trace registry declares no {signal}"));
-        pokes.get(slot).copied().unwrap_or(0)
-    };
-    ExitCounts {
-        do_exit: count("DO_EXIT_FREE_SITE"),
-        stmt_temp: count("STMT_TEMP_FREE_SITE"),
-        root_exit: count("ROOT_EXIT_FREE_SITE"),
-        ret_path: count("RET_PATH_FREE_SITE"),
-        cond_temp: count("COND_TEMP_FREE_SITE"),
-        arm_temp: count("ARM_TEMP_FREE_SITE"),
-        ret_keep: count("RET_KEEP_FREE_SITE"),
-        arm_split: count("JOIN_ARM_SPLIT"),
-        scalar_skip: count("DO_EXIT_SCALAR_SKIP"),
-    }
-}
-
-/// The oracle's argv for one case's FLAGS: the case's own flags minus
-/// every `--len=` token — the oracle's surface boundary (mirror
-/// `87aca4c` predates 13.0's alm-only len law, so the oracle compiles
-/// the default surface of the same bytes). Dies with the oracle
-/// targets (14.3–14.5).
-pub fn oracle_flags_of(text: &str) -> Vec<String> {
-    text.lines()
-        .find_map(|l| l.strip_prefix("-- FLAGS:"))
-        .into_iter()
-        .flat_map(str::split_whitespace)
-        .map(str::to_string)
-        .filter(|flag| !flag.starts_with("--len="))
-        .collect()
-}
-
-/// The oracle's verdict on one program: whether it accepted the
-/// compile, and its stderr without the `ALM_TRACE:` pokes — the lines
-/// a diagnostic pin compares (L6_HARNESS.md §2: filter the trace
-/// lines, gate on the exit status, then read the first line).
-pub fn oracle_verdict(name: &str, text: &str) -> (bool, Vec<String>) {
-    let OracleRun { out, scratch } = run_oracle(name, text);
-    let _ = std::fs::remove_dir_all(&scratch);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    (
-        out.status.success(),
-        stderr
-            .lines()
-            .filter(|line| !line.starts_with("ALM_TRACE:"))
-            .map(str::to_string)
-            .collect(),
-    )
-}
-
 /// alm's side of the oracle table (L6_HARNESS.md §3): what the facts
 /// hold, per family, in the oracle's units — one key per poke for the
 /// temp maps and the keep-temps. The oracle pokes `DO_EXIT_FREE_SITE`
@@ -879,34 +685,8 @@ fn read_lock(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
 }
 
-/// The oracle's fresh IR for one program, read from the `.ll` the
-/// oracle writes beside its plate. Shares `run_oracle`'s spawn: one
-/// scratch directory per run, `ulimit -c 0`, watcher variables
-/// stripped, flags before the source path.
-pub fn oracle_ir(name: &str, text: &str) -> String {
-    let OracleRun { out, scratch } = run_oracle(name, text);
-    let mut found: Vec<PathBuf> = std::fs::read_dir(&scratch)
-        .unwrap_or_else(|e| panic!("oracle scratch {} unreadable: {e}", scratch.display()))
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
-        .collect();
-    found.sort();
-    assert_eq!(
-        found.len(),
-        1,
-        "the oracle wrote {} .ll files in {}: {found:?}\n{out:?}",
-        found.len(),
-        scratch.display()
-    );
-    let ir = std::fs::read_to_string(&found[0])
-        .unwrap_or_else(|e| panic!("{} unreadable: {e}", found[0].display()));
-    let _ = std::fs::remove_dir_all(&scratch);
-    ir
-}
-
-/// The canonical projection of one `.ll` text (a lock or the oracle's
-/// fresh output). Strict: every call must be in §4.3's allowlist.
+/// The canonical projection of one `.ll` text (a lock or freshly
+/// emitted IR). Strict: every call must be in §4.3's allowlist.
 pub fn ll_skeleton(text: &str) -> Skeleton {
     ll_skeleton_mode(text, false)
 }

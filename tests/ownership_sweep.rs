@@ -1,15 +1,12 @@
 //! The ownership corpus sweep (L6's leg — L6_DESIGN.md §7): over the
 //! whole corpus the exit-fate families obey their structural laws,
-//! are a pure function of the source, never panic, and count what the
-//! frozen oracle's own trace plate says it minted (L6_HARNESS.md
-//! §3–§4). mirror's leg diffs emitted IR; the skeleton replaced the
-//! plate, so the plate counts the facts until then, and the pins
-//! (`ownership_pins.rs`) hold the contents the plate cannot see.
+//! are a pure function of the source, never panic, and match the
+//! pre-registered family totals (`ownership_pins.rs` holds the
+//! per-family content pins).
 //!
-//! The oracle-plate reader's own pin rides first; it was green before
-//! the organ existed. The census thresholds froze at 6.3, with the
-//! organ whole: lower bounds on what that run measured
-//! (`Census::check_frozen`).
+//! [unhook 14.4] The oracle plate reader and oracle comparison retired
+//! here; the alm-only structural laws, purity check, frozen census
+//! floors, and exact family totals survive.
 
 mod common;
 
@@ -19,55 +16,11 @@ use alm::shape::{DoExitFree, Keep, ShapeFacts, is_ghost};
 use alm::source::SourceFile;
 use alm::visit::{Visitor, walk_expr, walk_stmts};
 use common::{
-    ExitCounts, cases_dir, collect_lua_files, count_exit_families, module_root, oracle_exit_counts,
-    section, standalone_of, surface_flags_of,
+    ExitCounts, cases_dir, collect_lua_files, count_exit_families, module_root, section,
+    standalone_of, surface_flags_of,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
-
-#[test]
-fn oracle_plate_reader_agrees_with_known_counts() {
-    // Measured from the oracle's plate by hand at pre-flight: whole
-    // rows, so a slot read under the wrong name cannot hide behind a
-    // family the table leaves blank. (The third row's do-exit poke is
-    // the root chunk's own batch — 6.2 mints it.)
-    let rows = [
-        (
-            "30_pin_cond_arm_temps.lua",
-            ExitCounts {
-                cond_temp: 2,
-                arm_temp: 4,
-                ..ExitCounts::default()
-            },
-        ),
-        (
-            "24_pin_ctor_temp_lifetime.lua",
-            ExitCounts {
-                stmt_temp: 3,
-                ..ExitCounts::default()
-            },
-        ),
-        (
-            "25_pin_root_scope_exit.lua",
-            ExitCounts {
-                do_exit: 1,
-                stmt_temp: 1,
-                root_exit: 1,
-                ret_keep: 1,
-                ..ExitCounts::default()
-            },
-        ),
-    ];
-    for (name, want) in rows {
-        let text = std::fs::read_to_string(cases_dir().join(name))
-            .unwrap_or_else(|e| panic!("{name} unreadable: {e}"));
-        assert_eq!(
-            oracle_exit_counts(name, &text),
-            want,
-            "{name}: the plate reader disagrees with the oracle"
-        );
-    }
-}
 
 /// One corpus file's verdict: on acceptance the spliced AST, its
 /// facts (boxed — they cross a `Result` and dwarf the other variants),
@@ -704,6 +657,7 @@ fn ownership_corpus_sweep() {
     let mut refused = 0usize;
     let mut panics: Vec<String> = Vec::new();
     let mut census = Census::default();
+    let mut alm = ExitCounts::default();
     for (name, text) in &corpus {
         match analyze(name.clone(), text.clone()) {
             Outcome::Panicked => panics.push(name.clone()),
@@ -714,6 +668,7 @@ fn ownership_corpus_sweep() {
                 census.boundary_keys += boundary;
                 census.boundary_files += usize::from(boundary > 0);
                 census.add(&facts);
+                alm = alm.add(count_exit_families(&facts));
                 let Outcome::Accepted(_, _, again) = analyze(name.clone(), text.clone()) else {
                     panic!("{name}: the second analysis run did not accept the source")
                 };
@@ -738,156 +693,19 @@ fn ownership_corpus_sweep() {
         panics.join(", ")
     );
     census.check_frozen(analyzed);
-}
-
-#[test]
-fn ownership_facts_match_the_oracle() {
-    let corpus = corpus();
-    assert!(
-        corpus.len() >= 450,
-        "the corpus pool shrank: {}",
-        corpus.len()
-    );
-
-    let mut analyzed = 0usize;
-    let mut refused = 0usize;
-    let mut panics: Vec<String> = Vec::new();
-    let mut oracle = ExitCounts::default();
-    let mut alm = ExitCounts::default();
-    for (name, text) in &corpus {
-        match analyze(name.clone(), text.clone()) {
-            Outcome::Panicked => panics.push(name.clone()),
-            Outcome::Refused => refused += 1,
-            Outcome::Accepted(_, facts, _) => {
-                analyzed += 1;
-                let mine = count_exit_families(&facts);
-                // A refused program mints pokes too, but
-                // `analyze_stage` drops its facts — accepted files
-                // are the ones that compare.
-                let plate = oracle_exit_counts(name, text);
-                // Equal, family by family — each is planned once per
-                // program: the cond and arm temps, the stmt temps (the
-                // scalar-return branch landed at 6.3), the root drain,
-                // and both edge families.
-                assert_eq!(
-                    mine.cond_temp, plate.cond_temp,
-                    "{name}: cond-temp keys vs the oracle's pokes"
-                );
-                assert_eq!(
-                    mine.arm_temp, plate.arm_temp,
-                    "{name}: arm-temp keys vs the oracle's pokes"
-                );
-                assert_eq!(
-                    mine.root_exit, plate.root_exit,
-                    "{name}: root-exit frees vs the oracle's pokes"
-                );
-                assert_eq!(
-                    mine.stmt_temp, plate.stmt_temp,
-                    "{name}: {} stmt-temp keys, but the oracle poked {}",
-                    mine.stmt_temp, plate.stmt_temp
-                );
-                assert_eq!(
-                    mine.ret_path, plate.ret_path,
-                    "{name}: {} ret/break-path frees, but the oracle poked {}",
-                    mine.ret_path, plate.ret_path
-                );
-                assert_eq!(
-                    mine.ret_keep, plate.ret_keep,
-                    "{name}: {} ret-keep frees and keys, but the oracle poked {}",
-                    mine.ret_keep, plate.ret_keep
-                );
-                // At most, family by family. A do-exit free and an
-                // arm-split entry are poked once per planning call, and
-                // the While arm's latch loop can walk a body more than
-                // once in the recorded pass while the maps keep one
-                // entry — so alm may sit below, never above.
-                assert!(
-                    mine.do_exit <= plate.do_exit,
-                    "{name}: {} do-exit frees (the root drain included), but the oracle \
-                     poked {}",
-                    mine.do_exit,
-                    plate.do_exit
-                );
-                assert!(
-                    mine.arm_split <= plate.arm_split,
-                    "{name}: {} arm-split entries, but the oracle poked {}",
-                    mine.arm_split,
-                    plate.arm_split
-                );
-                oracle = oracle.add(plate);
-                alm = alm.add(mine);
-            }
-        }
-    }
-    eprintln!(
-        "oracle plate over {analyzed} accepted files ({refused} refused): \
-         do-exit {} / {}, stmt {} / {}, root {} / {}, ret/break-path {} / {}, cond {} / {}, \
-         arm {} / {}, ret-keep {} / {}, arm-split {} / {} (oracle / alm)",
-        oracle.do_exit,
-        alm.do_exit,
-        oracle.stmt_temp,
-        alm.stmt_temp,
-        oracle.root_exit,
-        alm.root_exit,
-        oracle.ret_path,
-        alm.ret_path,
-        oracle.cond_temp,
-        alm.cond_temp,
-        oracle.arm_temp,
-        alm.arm_temp,
-        oracle.ret_keep,
-        alm.ret_keep,
-        oracle.arm_split,
-        alm.arm_split
-    );
-    assert!(
-        panics.is_empty(),
-        "the exit-fate planner panicked on {} corpus file(s): {}",
-        panics.len(),
-        panics.join(", ")
-    );
-    // The oracle's own totals are the pre-registered ones
-    // (L6_HARNESS.md §3, the accepted-corpus column). Anything else is
-    // the harness — flags, module root, a wrapped plate — never the
-    // port.
-    assert_eq!(
-        oracle,
-        ExitCounts {
-            // [unhook 14.2] +1 / +1 over the 6.3 pre-registration: the
-            // corpus of record grew by len_reserve_default_surface
-            // (13.0's alm-only default-surface pin), whose plate adds
-            // one do-exit free and one root-exit free. The nine
-            // len-flagged cases' plates were always in here — the
-            // oracle compiled their mirror copies' identical bytes on
-            // the default surface then as now.
-            do_exit: 398,
-            stmt_temp: 19,
-            root_exit: 227,
-            ret_path: 10,
-            cond_temp: 2,
-            arm_temp: 4,
-            ret_keep: 35,
-            arm_split: 2,
-            scalar_skip: 10,
-        },
-        "the oracle's own totals over the files alm accepts"
-    );
-    // The six equal-relation families, exactly the oracle's numbers
-    // (frozen at 6.3, L6_DESIGN.md §6): each is planned once per
-    // program over the accepted corpus, so no accepted case re-plans
-    // one of their entries under a key that already holds it.
+    // Pre-registered exact family totals over the accepted corpus
+    // (frozen at 6.3, +1 root-exit / do-exit at 14.2 with
+    // len_reserve_default_surface).
     assert_eq!(alm.stmt_temp, 19, "stmt-temp entries over the corpus");
     assert_eq!(alm.cond_temp, 2, "cond-temp entries over the corpus");
     assert_eq!(alm.arm_temp, 4, "arm-temp entries over the corpus");
     assert_eq!(alm.root_exit, 227, "root-exit frees over the corpus");
     assert_eq!(alm.ret_path, 10, "ret/break-path frees over the corpus");
     assert_eq!(alm.ret_keep, 35, "ret-keep frees and keys over the corpus");
-    // At most by relation — a latched loop body re-plans under one key
-    // — and equal as measured (6.2).
     assert_eq!(alm.arm_split, 2, "arm-split entries over the corpus");
     assert!(
         alm.do_exit <= 398,
-        "{} do-exit frees over the corpus — at most the oracle's 398",
+        "{} do-exit frees over the corpus — at most 398",
         alm.do_exit
     );
 }
