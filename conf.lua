@@ -304,16 +304,33 @@ function first_error(path, timed_out)
         or "(no error output)"
 end
 
--- The lock oracle normalizes the DIFile directory out of the compared
--- IR: the compiler truthfully embeds the source's absolute directory
--- (backend.rs DebugMeta), which would make every lock machine-absolute
--- and every differently-named checkout read as 100% drift. Both sides
--- of the comparison are normalized (the freshly captured IR here, the
--- lock on disk at diff time in run.lua), so absolute-path locks from
--- before the normalization keep passing, and reset.lua writes portable
--- ones. The filename stays: it names the case and does not vary.
+-- The lock oracle normalizes machine-variable noise out of the
+-- compared IR, in two laws applied to BOTH sides of every comparison
+-- (the freshly captured IR here, the lock on disk at diff time in
+-- run.lua, and both stores in reset.lua's relock receipt):
+--   1. every `!DIFile`'s `directory: "..."` becomes `<CASES_DIR>`: the
+--      compiler truthfully embeds the source's absolute directory
+--      (backend.rs DebugMeta), which would make every lock
+--      machine-absolute and every differently-named checkout read as
+--      100% drift. Absolute-path locks from before the normalization
+--      keep passing, and reset.lua writes portable ones. The filename
+--      stays: it names the case and does not vary.
+--   2. on `!N = !DI...` metadata definition lines only (never on
+--      instruction lines — their `!dbg !N` ids and `column:` must
+--      stay), the source positions `line: <digits>` and
+--      `scopeLine: <digits>` become `<LINE>`: they shift whenever a
+--      comment or pin header in the case is edited, without touching
+--      semantics.
+-- Everything else is byte-identical.
 function normalize_ir(code)
-    return (code:gsub('(!DIFile%([^\n]-directory: ")([^"]*)(")', "%1<CASES_DIR>%3"))
+    code = code:gsub('(!DIFile%([^\n]-directory: ")([^"]*)(")', "%1<CASES_DIR>%3")
+    return (code:gsub("[^\n]+", function(line)
+        if line:match("^%s*!%d+ = !DI") or line:match("^%s*!%d+ = distinct !DI") then
+            line = line:gsub("(%f[%w]line:) %d+", "%1 <LINE>")
+            line = line:gsub("(%f[%w]scopeLine:) %d+", "%1 <LINE>")
+        end
+        return line
+    end))
 end
 
 function captured_ir()

@@ -31,7 +31,7 @@ pub use generator::{Elem, Rng, fnv1a, gen_program};
 #[allow(unused_imports)]
 pub use locks::{
     LEN_FAMILY_CENSUS, LEN_FAMILY_LOCKS, LOCK_CENSUS, assert_lock_store_census, lock_names,
-    lock_skeleton, lock_skeleton_lenient, locks_dir, normalize_difile, read_lock_text,
+    lock_skeleton, lock_skeleton_lenient, locks_dir, normalize_lock_ir, read_lock_text,
 };
 #[allow(unused_imports)]
 pub use pins::{

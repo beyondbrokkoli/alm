@@ -1,7 +1,9 @@
 //! The lock store: its directory and sorted names, the frozen
 //! censuses, the set-inclusion law `assert_lock_store_census`, the
 //! skeleton readers over stored locks, the census's input side
-//! (`read_lock_text`), and the `!DIFile` normalization.
+//! (`read_lock_text`), and the lock-text normalization
+//! (`normalize_lock_ir`, the exact mirror of `conf.lua`'s
+//! `normalize_ir`).
 
 use super::skeleton::{Skeleton, ll_skeleton, ll_skeleton_mode};
 use std::path::PathBuf;
@@ -106,11 +108,25 @@ pub fn read_lock_text(name: &str) -> String {
     read_lock(name)
 }
 
-/// The lock census's one normalization: every lock
-/// carries `directory: "<CASES_DIR>"` in its `!DIFile` line; a fresh
-/// emission names the real directory. Applied to both sides — a lock
-/// passes through unchanged — the texts compare byte for byte.
-pub fn normalize_difile(text: &str) -> String {
+/// The lock comparison's one normalization — the exact mirror of
+/// `conf.lua`'s `normalize_ir`, two laws:
+///
+/// 1. every `!DIFile`'s `directory: "..."` becomes
+///    `directory: "<CASES_DIR>"`: the compiler truthfully embeds the
+///    source's absolute directory, which would make every lock
+///    machine-absolute and every differently-named checkout read as
+///    drift. The filename stays: it names the case and does not vary.
+/// 2. on `!N = !DI...` metadata definition lines only (never on
+///    instruction lines — their `!dbg !N` ids and `column:` must
+///    stay), the source positions `line: <digits>` and
+///    `scopeLine: <digits>` become `<LINE>`: they shift whenever a
+///    comment or pin header in the case is edited, without touching
+///    semantics.
+///
+/// Everything else is byte-identical. The law is idempotent, so
+/// applying it to both sides of a comparison — a lock passes through
+/// unchanged — is a no-op on already-normalized text.
+pub fn normalize_lock_ir(text: &str) -> String {
     const KEY: &str = "directory: \"";
     let start = text
         .find(KEY)
@@ -120,5 +136,65 @@ pub fn normalize_difile(text: &str) -> String {
         + text[value..]
             .find('"')
             .expect("the DIFile directory's closing quote");
-    format!("{}<CASES_DIR>{}", &text[..value], &text[end..])
+    let with_dir = format!("{}<CASES_DIR>{}", &text[..value], &text[end..]);
+    let mut out = String::with_capacity(with_dir.len());
+    for line in with_dir.split_inclusive('\n') {
+        if is_di_def(line) {
+            out.push_str(&normalize_positions(line));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// A DI metadata *definition* line: `!N = !DI...` or
+/// `!N = distinct !DI...` — the only lines whose `line:`/`scopeLine:`
+/// fields carry source positions. Instruction lines (which carry
+/// `!DIExpression()` and `!dbg !N` ids) never qualify.
+fn is_di_def(line: &str) -> bool {
+    let Some(rest) = line.trim_start().strip_prefix('!') else {
+        return false;
+    };
+    let digits = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    if digits == 0 {
+        return false;
+    }
+    let Some(rest) = rest[digits..].strip_prefix(" = ") else {
+        return false;
+    };
+    rest.starts_with("!DI") || rest.starts_with("distinct !DI")
+}
+
+/// The source positions on one DI definition line: `line: <digits>` →
+/// `line: <LINE>` and `scopeLine: <digits>` → `scopeLine: <LINE>`,
+/// mirroring Lua's `(%f[%w]line:) %d+` — the key sits at a frontier
+/// (the previous byte is not alphanumeric) and is followed by one
+/// space and at least one digit.
+fn normalize_positions(line: &str) -> String {
+    replace_key(&replace_key(line, "line: "), "scopeLine: ")
+}
+
+fn replace_key(text: &str, key: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(key) {
+        let frontier = at == 0 || !rest.as_bytes()[at - 1].is_ascii_alphanumeric();
+        let after = at + key.len();
+        let digits = rest[after..]
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len() - after);
+        if frontier && digits > 0 {
+            out.push_str(&rest[..after]);
+            out.push_str("<LINE>");
+            rest = &rest[after + digits..];
+        } else {
+            out.push_str(&rest[..after]);
+            rest = &rest[after..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
