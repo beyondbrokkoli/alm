@@ -62,11 +62,11 @@ fn corpus_parse_goldens_freeze_the_l2_ast() {
     files.sort();
     assert!(
         files.len() >= 440,
-        "corpus shrank to {} files — the frozen corpus of record is 449",
+        "corpus shrank to {} files — the frozen corpus of record is 452",
         files.len(),
     );
 
-    let bless = std::env::var("ALM_BLESS").is_ok();
+    let bless = !std::env::var("ALM_BLESS").unwrap_or_default().is_empty();
     let mut kinds: BTreeSet<String> = BTreeSet::new();
     let mut written = 0usize;
     let mut missing: Vec<String> = Vec::new();

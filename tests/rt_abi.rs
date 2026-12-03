@@ -96,7 +96,12 @@ fn emitted(name: &str) -> String {
 
 fn lock_names() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect("the lock directory is readable")
+        .expect(
+            "the lock store lock/ is absent — locks are local by design, \
+             never committed: mint them with `cargo build --release \
+             --workspace` + `lua reset.lua`, then regrow the goldens with \
+             `ALM_BLESS=1 cargo test`",
+        )
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))

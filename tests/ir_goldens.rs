@@ -42,7 +42,12 @@ use std::path::PathBuf;
 
 fn lock_names() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect("the lock directory is readable")
+        .expect(
+            "the lock store lock/ is absent — locks are local by design, \
+             never committed: mint them with `cargo build --release \
+             --workspace` + `lua reset.lua`, then regrow the goldens with \
+             `ALM_BLESS=1 cargo test`",
+        )
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
@@ -54,8 +59,8 @@ fn lock_names() -> Vec<String> {
         })
         .collect();
     names.sort();
-    // The orphan rejoined — its case lives in alm's
-    // corpus, so every lock rides the golden walk.
+    // Every lock's case lives in alm's corpus, so every lock rides
+    // the golden walk.
     names
 }
 
@@ -69,9 +74,7 @@ fn goldens_dir() -> PathBuf {
 }
 
 fn blessing() -> bool {
-    std::env::var("ALM_BLESS")
-        .map(|v| !v.is_empty())
-        .unwrap_or(false)
+    !std::env::var("ALM_BLESS").unwrap_or_default().is_empty()
 }
 
 #[test]
@@ -94,9 +97,10 @@ fn every_locked_cases_dump_is_frozen_and_cross_checked() {
         };
         let dump = program.render();
 
-        // The cross-check: the renderer and the 312-lock-proven
-        // projection read the same `IrProgram`; a disagreement names
-        // the family and is a renderer bug by default.
+        // The cross-check: the renderer and the skeleton projection
+        // read the same `IrProgram`. The locks are the fixed point —
+        // ll_locks and lower_skeleton green pin the projection, so a
+        // disagreement indicts the renderer by default.
         let sk = ir_skeleton(&program);
         cross_check(name, &dump, &sk);
 
@@ -357,9 +361,9 @@ fn cross_check(name: &str, dump: &str, sk: &Skeleton) {
         || got.symbols != sk.symbols
     {
         panic!(
-            "{name}: the renderer and the projection disagree — a \
-             renderer bug by default (the skeleton is 311-lock-proven; \
-             the brief's §10 is the arbiter)\n  \
+            "{name}: the renderer and the projection disagree — one is \
+             wrong; with ll_locks and lower_skeleton green the projection \
+             stands and the renderer drifted\n  \
              dump : calls {} brs {} rets {} phis {}\n  \
              skel : calls {} brs {} rets {} phis {}\n  \
              dump symbols: {:?}\n  \

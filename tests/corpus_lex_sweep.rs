@@ -103,7 +103,7 @@ fn corpus_lex_sweep_matches_mirror() {
     files.sort();
     assert!(
         files.len() >= 440,
-        "corpus shrank to {} files — the frozen corpus of record is 449",
+        "corpus shrank to {} files — the frozen corpus of record is 452",
         files.len(),
     );
 

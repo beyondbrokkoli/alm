@@ -1,4 +1,4 @@
-//! The front-end refusal/acceptance catalog pin and the 450-file front
+//! The front-end refusal/acceptance catalog pin and the 452-file front
 //! sweep (parse determinism + catalog completeness).
 //!
 //! Header scanning happens in Rust on purpose: `grep` treats

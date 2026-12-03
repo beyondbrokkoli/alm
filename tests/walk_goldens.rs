@@ -30,7 +30,7 @@ fn golden_rel_path(case: &Path) -> PathBuf {
 
 #[test]
 fn walk_goldens_freeze_the_corpus() {
-    let bless = std::env::var("ALM_BLESS").is_ok();
+    let bless = !std::env::var("ALM_BLESS").unwrap_or_default().is_empty();
     let mut files = Vec::new();
     collect_lua_files(&cases_dir(), &mut files);
     files.sort();
@@ -93,8 +93,13 @@ fn walk_goldens_freeze_the_corpus() {
             std::fs::write(&golden, &dump).unwrap();
             frozen += 1;
         } else {
-            let want = std::fs::read_to_string(&golden)
-                .unwrap_or_else(|e| panic!("{} missing/unreadable: {e}", golden.display()));
+            let want = std::fs::read_to_string(&golden).unwrap_or_else(|e| {
+                panic!(
+                    "{} missing/unreadable: {e} — run ALM_BLESS=1 cargo test \
+                     --test walk_goldens to regrow the goldens",
+                    golden.display()
+                )
+            });
             assert_eq!(
                 want,
                 dump,

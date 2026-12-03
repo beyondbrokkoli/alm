@@ -659,8 +659,11 @@ pub struct Skeleton {
 }
 
 pub fn locks_dir() -> PathBuf {
-    // alm's own lock store — the battery maintains it, and it is
-    // byte-identical to the shared scratch copy behind this derivation.
+    // alm's own lock store — local state by design, deliberately
+    // gitignored: `lua reset.lua` mints it from the release build and
+    // stamps the minting commit into `.origin`. A fresh clone carries
+    // none; the initiation ritual on new ground is
+    // `cargo build --release --workspace && lua reset.lua`.
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lock")
 }
 

@@ -49,7 +49,12 @@ const CENSUS: &[(&str, usize, usize)] = &[
 
 fn lock_names() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(common::locks_dir())
-        .expect("the lock directory is readable")
+        .expect(
+            "the lock store lock/ is absent — locks are local by design, \
+             never committed: mint them with `cargo build --release \
+             --workspace` + `lua reset.lua`, then regrow the goldens with \
+             `ALM_BLESS=1 cargo test`",
+        )
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
@@ -140,10 +145,9 @@ fn the_lock_census_is_what_was_measured() {
         .iter()
         .filter(|n| !common::LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect();
-    // The orphan rejoined: len_reserve_default_surface's
-    // case lives in alm's corpus, so the trustworthy set is 312 + 1
-    // (the promoted fn-orphan case joins) and its lock's skeleton
-    // rides the census below.
+    // The trustworthy set: 322 locks minus the nine len-family locks
+    // — len_reserve_default_surface and the promoted fn-orphan case
+    // ride the census below like the rest.
     assert_eq!(clean.len(), 313, "the trustworthy set moved");
 
     let mut total_calls = 0;

@@ -26,7 +26,12 @@ const MODULE_ROOT_LOCKS: &[&str] = &[
 
 fn lock_names() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect("the lock directory is readable")
+        .expect(
+            "the lock store lock/ is absent — locks are local by design, \
+             never committed: mint them with `cargo build --release \
+             --workspace` + `lua reset.lua`, then regrow the goldens with \
+             `ALM_BLESS=1 cargo test`",
+        )
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
@@ -110,9 +115,9 @@ fn the_clean_locks_equal_their_lowered_skeletons() {
         .into_iter()
         .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect();
-    // The orphan rejoined: len_reserve_default_surface's
-    // case lives in alm's corpus and its lock is verified like the
-    // rest — the trustworthy set is 311 + 1.
+    // The trustworthy set: 322 locks minus the nine len-family locks,
+    // len_reserve_default_surface's included — its case lives in alm's
+    // corpus and its lock is verified like the rest.
     assert_eq!(names.len(), 313, "the trustworthy set moved");
 
     let mut equal = 0;

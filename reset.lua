@@ -24,7 +24,11 @@ if ARGS[1] and ARGS[1] ~= "run" then
 end
 
 do
-    local ok = exec_cmd("cargo build --release --quiet > /dev/null 2> " .. BERR)
+    -- --workspace is the law, not decoration: the root package is
+    -- lib-only and the `alm` binary lives in crates/alm-driver, so a
+    -- plain `cargo build --release` silently builds no binary and every
+    -- mint below dies with "No such file or directory".
+    local ok = exec_cmd("cargo build --release --workspace --quiet > /dev/null 2> " .. BERR)
     if not ok then
         print("\27[31mcargo build failed — refusing to lock:\27[0m\n" .. read_file(BERR))
         os.exit(1)
