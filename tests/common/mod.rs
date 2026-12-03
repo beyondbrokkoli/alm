@@ -589,8 +589,18 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
     "len_store_value_border",
 ];
 
-/// The census's symbols plus the six entries no lock witnesses. A
-/// clean lock's calls must all be in this set; the
+/// The strict allowlist, measured: 48 entries = the 38 symbols the
+/// clean locks call inside `@alm_exec` (the frozen `CENSUS` in
+/// `ir_skeleton.rs`) + 10 forward allowances. Six are referenced by
+/// no lock at all (`alm_ffi_load`, `alm_ffi_arg_kind`, `alm_ffi_call`,
+/// `alm_tbl_free_except_n`, `alm_tbl_set_row_skey`, `sys_exec_count`);
+/// three coroutine symbols are declared as a family by the two async
+/// locks but never called (`alm_coro_close`, `alm_coro_create`,
+/// `alm_coro_status`); one is called only by the len-family locks
+/// (`alm_tbl_border_set`). The allowances are harmless: the census
+/// test is exact and bidirectional (`cases.len() == 38` plus a
+/// no-extra-symbols check), so a new called symbol fails it whichever
+/// list it is on. A clean lock's calls must all be in this set; the
 /// lenient reader is the stale-lock witness's exception.
 const SKELETON_SYMBOLS: &[&str] = &[
     "alm_any_eq",
