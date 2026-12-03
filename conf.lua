@@ -40,6 +40,22 @@ function clean_artifacts()
     os.remove(ERR)
 end
 
+-- Git provenance for both entry points: HEAD's short hash and whether
+-- the working tree is unclean by standard `git status --porcelain` —
+-- untracked files count (F10: .origin stamps HEAD but mints the
+-- working tree, so a dirty mint must say so). Outside a repo, or with
+-- git missing, this is head = nil, dirty = false; callers degrade to
+-- "?" stamps and no self-check claim.
+function git_head_and_dirty()
+    local p = io.popen("git rev-parse --short HEAD 2>/dev/null")
+    local head = p:read("*l")
+    p:close()
+    p = io.popen("git status --porcelain 2>/dev/null")
+    local line = p:read("*l")
+    p:close()
+    return head, line ~= nil
+end
+
 -- Execute a shell command and return (ok, timed_out, exit_code)
 function exec_cmd(cmd)
     local ok, how, code = os.execute(cmd)

@@ -9,6 +9,11 @@ local function usage()
 Usage: lua run.lua [SUBSTR ...] [FLAGS]
   (no args)  the full battery: fmt + build + clippy + test + corpus + exe twins + lock
   SUBSTR...  run only cases whose name contains any SUBSTR
+Header       every run opens with `alm battery · <commit>[-dirty] ·
+             <mode>`: the commit the battery ran at, -dirty when
+             `git status --porcelain` is non-empty (untracked files
+             count), and the mode — full, quick, no-lock, miri,
+             filter:<SUBSTR> — `+`-joined when flags stack.
 Leak gate    positive runs (lib lane and exe twins) also gate on the
              runtime's atexit leak notice (`alm leak error:`, the
              zero-leak contract); panic lanes skip it — a death
@@ -17,27 +22,32 @@ Leak gate    positive runs (lib lane and exe twins) also gate on the
 XFAIL pin    -- XFAIL: <reason> marks a case whose gate failures are
              expected today: the pin states the behavior that should
              hold once the named law lands, and the envelope keeps
-             the case visible (dim lines, archived evidence) without
-             failing the run. When every gate comes back green, the
-             summary nags — flip the pin and relock. The reason is
-             the marker's text plus each immediately following
-             comment line that carries no pin keyword, joined by one
-             space; it ends at a blank line, a code line, or any pin
-             line (-- EXPECT…, -- FLAGS:, -- ARGS:, -- XFAIL:).
-             Runtime-aspirational only: an xfail positive must compile
-             today (relock aborts otherwise); a guard that should
-             reject a compile rides the negative lane, where xfail
-             means "the guard does not fire yet".
+             the case archived without failing the run. When every
+             gate comes back green, the summary nags — flip the pin
+             and relock. The reason is the marker's text plus each
+             immediately following comment line that carries no pin
+             keyword, joined by one space; it ends at a blank line, a
+             code line, or any pin line (-- EXPECT…, -- FLAGS:,
+             -- ARGS:, -- XFAIL:). Runtime-aspirational only: an xfail
+             positive must compile today (relock aborts otherwise); a
+             guard that should reject a compile rides the negative
+             lane, where xfail means "the guard does not fire yet".
 Failures     every gate failure prints one specific line and archives
              the evidence (stdout, stderr, IR, lock diff, want/got)
              under target/failures/<case>.<lane>/ — the console never
-             dumps diffs. Full reasons and the envelope census:
-             target/failures/index.txt (rewritten each run).
+             dumps diffs. The envelope record — reasons whole, entries
+             sorted by case: target/failures/index.txt (rewritten
+             each run).
 Flags (any position):
   --cases DIR   external corpus, lockless by design — no notices
+  --verbose     after the verdict, one line per xfail case — the
+                actual gate errors and the joined pin reason — plus
+                the lock origin's timestamp; nothing else gets louder
   --no-lock     skip the lock comparison (repo corpus)
   --relock      delegate to reset.lua (rewrite baselines), then exit;
-                must stand alone
+                must stand alone. The receipt of what moved lands in
+                target/relock/ (diffs + complete manifest); run.lua
+                never wipes it
   --no-fmt      skip the rustfmt gate (a default, quiet leg)
   --no-clippy   skip the clippy gate (a default, quiet leg)
   --no-test     skip the cargo test gate (a zero-arg leg)
@@ -58,16 +68,33 @@ Locks (lock/ is untracked — the .ll baselines are wordy):
                improvement) or to give new cases a first baseline. A
                green run right after is a self-check, not a receipt —
                the baselines came from the same build (the summary
-               names the lock origin)
+               names the lock origin and how far back it sits)
 
-Quiet when green: one summary line; failures and action-needed notices
+Quiet when green: three lines — the header, then a two-line summary.
+The [xfail] envelope lines are suppressed: the record is
+target/failures/index.txt, and --verbose prints one line per xfail
+case. XPASS — a pin whose gates all came back green — always prints,
+never parked behind --verbose. Failures and action-needed notices
 print one line each as they happen; exit nonzero on any unexpected
-failure (xfail envelopes don't fail the run).]])
+failure (xfail envelopes don't fail the run).
+
+Census note  the triad counts judged cases: pos+neg+panic. The relock's
+             "N locks" counts lockable cases: every positive — the
+             enveloped xfail positives included — plus every panic
+             case; the negatives are compile refusals and are never
+             locked. So pos + xfail + panic = the lock store (322
+             today), and the two counts never disagree. The lock
+             denominator states its skips: `+N abort-xfails` are locks
+             the run died before comparing (held by the ll_locks test
+             binary when the cargo test leg ran — `, unchecked` when it
+             didn't); `+N missing` is a lockable case with no baseline.
+]])
 end
 
 local ARGS = { ... }
 
 local NO_LOCK, NO_FMT, NO_CLIPPY, NO_EXE, NO_TEST, RELOCK, MIRI = false, false, false, false, false, false, false
+local VERBOSE = false
 local CASES_OVERRIDE = nil
 local filters = {}
 do
@@ -88,6 +115,8 @@ do
             NO_FMT, NO_CLIPPY, NO_EXE, NO_TEST = true, true, true, true
         elseif a == "--miri" then
             MIRI = true
+        elseif a == "--verbose" then
+            VERBOSE = true
         elseif a == "--relock" then
             RELOCK = true
         elseif a == "--cases" then
@@ -109,7 +138,7 @@ do
 end
 
 if RELOCK and (CASES_OVERRIDE or NO_LOCK or NO_FMT or NO_CLIPPY or NO_EXE or NO_TEST
-               or MIRI or #filters > 0) then
+               or MIRI or VERBOSE or #filters > 0) then
     io.stderr:write("\n--relock must stand alone (it rewrites every baseline; verify after with a zero-arg run)\n")
     os.exit(1)
 end
@@ -123,6 +152,32 @@ if CASES_OVERRIDE then
     CASES_DIR = CASES_OVERRIDE
 end
 
+-- The run header (B2): self-identifying when pasted between agents —
+-- which commit the battery ran at, `-dirty` when the working tree is
+-- unclean, and the mode. Deliberately ANSI-free: the line must survive
+-- a paste. Mode labels are the card's five — quick, no-lock, miri,
+-- filter:<SUBSTR> — `+`-joined; `full` when nothing constrains the
+-- battery (--relock delegates before any battery runs).
+local head_hash, tree_dirty = git_head_and_dirty()
+local mode
+if RELOCK then
+    mode = "relock"
+else
+    local tokens = {}
+    if NO_FMT and NO_CLIPPY and NO_EXE and NO_TEST then
+        table.insert(tokens, "quick")
+    end
+    if NO_LOCK then table.insert(tokens, "no-lock") end
+    if MIRI then table.insert(tokens, "miri") end
+    if #filters > 0 then
+        table.insert(tokens, "filter:" .. table.concat(filters, ","))
+    end
+    if #tokens == 0 then table.insert(tokens, "full") end
+    mode = table.concat(tokens, "+")
+end
+print(string.format("alm battery · %s · %s",
+    (head_hash or "?") .. (tree_dirty and "-dirty" or ""), mode))
+
 if RELOCK then
     local ok = exec_cmd("lua '" .. conf_dir .. "/reset.lua'")
     os.exit(ok and 0 or 1)
@@ -134,8 +189,8 @@ local function c(code, s) return code .. s .. "\27[0m" end
 local failed, notices = {}, {}
 -- The case context: the lane loops set it while a case's gates run and
 -- clear it after. report_fail consults it twice — an xfail case's gate
--- failures route into its envelope (expected, dim, never fatal), and
--- every run-born failure archives its evidence before the next case
+-- failures route into its envelope (expected, archived, never fatal),
+-- and every run-born failure archives its evidence before the next case
 -- overwrites OUT/ERR. Classification failures (corpus) and post-run
 -- sweeps (missing/stray locks) run outside any case context.
 local current_case = nil
@@ -153,9 +208,10 @@ local function report_fail(section, name, reason, extras)
         local env = xfail_envelopes[name]
         if not env then env = {}; xfail_envelopes[name] = env end
         table.insert(env, { gate = section, reason = reason })
-        dir = archive_failure(name, section .. ".xfail", reason, extras)
-        print(string.format("  · [xfail] %s %s — %s — %s", section, name,
-            oneline(reason), dir))
+        -- The envelope is archived and indexed, never printed live: the
+        -- quiet summary points at index.txt and --verbose owns the
+        -- per-case console lines (F11).
+        archive_failure(name, section .. ".xfail", reason, extras)
         return
     end
     if current_case or section == "corpus" then
@@ -224,6 +280,7 @@ os.execute("touch '" .. DIFF_DIR .. "/.gitkeep'")
 
 local lock_identical, lock_drifted, lock_errored, lock_missing = 0, 0, 0, 0
 local lock_missing_names = {}
+local lock_compared = {}  -- case name -> true once its lock diff ran (or was attempted)
 
 local function lock_name(name) return name:gsub("%.lua$", "") .. ".ll" end
 
@@ -238,6 +295,7 @@ local function diff_against_lock(name, is_exe)
         return nil
     end
     lf_check:close()
+    lock_compared[name] = true
     local code = is_exe and captured_ir_exe() or captured_ir()
     if not code then
         lock_errored = lock_errored + 1
@@ -302,7 +360,9 @@ do
     end
 end
 
--- The failure archive: fresh for THIS run, like diff/.
+-- The failure archive: fresh for THIS run, like diff/. (target/relock/
+-- is deliberately not touched here — reset.lua's relock receipt must
+-- survive until the next relock.)
 os.execute("rm -rf '" .. FAIL_DIR .. "'")
 os.execute("mkdir -p '" .. FAIL_DIR .. "'")
 
@@ -660,6 +720,24 @@ if #filters == 0 and not CASES_OVERRIDE and not NO_LOCK then
     p:close()
 end
 
+-- F9's receipt, computed rather than hardcoded: the lockable cases that
+-- never reached their lock diff this run. On a green run those are
+-- exactly the aborting xfails — any other skip means a case failed a
+-- gate, and the run is red before any summary prints.
+local abort_xfail = 0
+if not CASES_OVERRIDE and not NO_LOCK then
+    local missing_seen = {}
+    for _, name in ipairs(lock_missing_names) do missing_seen[name] = true end
+    for _, list in ipairs({ corpus.positive, corpus.panic }) do
+        for _, name in ipairs(list) do
+            if not lock_compared[name] and not missing_seen[name]
+                and corpus.pins[name].xfail then
+                abort_xfail = abort_xfail + 1
+            end
+        end
+    end
+end
+
 clean_artifacts()
 
 -- XPASS: an xfail pin whose whole gate envelope came back empty — the
@@ -679,21 +757,50 @@ end
 local xfail_n = 0
 for _ in pairs(xfail_envelopes) do xfail_n = xfail_n + 1 end
 
+-- --verbose's envelope detail: one line per xfail case, sorted like
+-- index.txt — the actual gate errors first (a pin must never mask what
+-- actually failed: an EXPECT mismatch that regressed into a crash reads
+-- differently here), then the joined pin reason. Printed after the
+-- verdict, whatever the verdict was.
+local function print_verbose_xfail()
+    if not VERBOSE then return end
+    local names = {}
+    for name in pairs(xfail_envelopes) do table.insert(names, name) end
+    table.sort(names)
+    if #names == 0 then return end
+    print("")
+    for _, name in ipairs(names) do
+        local gates, errs = {}, {}
+        for _, e in ipairs(xfail_envelopes[name]) do
+            table.insert(gates, e.gate)
+            table.insert(errs, oneline(e.reason, 120))
+        end
+        print(string.format("  · xfail %s (%s) — %s — pin: %s", name,
+            table.concat(gates, ", "), table.concat(errs, " | "),
+            oneline(corpus.pins[name].xfail, 200)))
+    end
+end
+
 -- The run's failure census, written before the verdicts: full,
--- untruncated reasons plus the envelope contents — the console shows
--- one line per event, this file holds the whole story.
+-- untruncated reasons plus the envelope contents, the xfail entries
+-- sorted by case name (no pairs() hash-order drift). The quiet summary
+-- points here instead of printing the envelopes; --verbose adds the
+-- console lines, this file holds the whole story.
 if #failed > 0 or xfail_n > 0 or #xpass > 0 then
     local idx = io.open(FAIL_DIR .. "/index.txt", "w")
     if idx then
         for _, f in ipairs(failed) do
             idx:write(string.format("FAIL  [%s] %s\n  %s\n%s\n\n", f.section, f.name,
-                oneline(f.reason, 400), f.dir and ("  evidence: " .. f.dir) or ""))
+                f.reason, f.dir and ("  evidence: " .. f.dir) or ""))
         end
-        for name, env in pairs(xfail_envelopes) do
+        local xnames = {}
+        for name in pairs(xfail_envelopes) do table.insert(xnames, name) end
+        table.sort(xnames)
+        for _, name in ipairs(xnames) do
             idx:write(string.format("XFAIL %s\n  pin: %s\n", name,
-                oneline(corpus.pins[name].xfail, 400)))
-            for _, e in ipairs(env) do
-                idx:write(string.format("  gate %s: %s\n", e.gate, oneline(e.reason, 400)))
+                corpus.pins[name].xfail))
+            for _, e in ipairs(xfail_envelopes[name]) do
+                idx:write(string.format("  gate %s: %s\n", e.gate, e.reason))
             end
             idx:write("\n")
         end
@@ -721,15 +828,19 @@ if #failed > 0 then
             print(string.format("   [%s] %s", f.section, f.name))
         end
     end
+    print_verbose_xfail()
     os.exit(1)
 end
 if #filters > 0 then
     local extra = {}
-    if xfail_n > 0 then table.insert(extra, string.format("xfail %d", xfail_n)) end
+    if xfail_n > 0 then
+        table.insert(extra, string.format("xfail %d (target/failures/index.txt)", xfail_n))
+    end
     if #xpass > 0 then table.insert(extra, string.format("%d xpass flip-ready", #xpass)) end
     print(c(YELLOW, string.format("  GREEN (filtered %d/%d by '%s') — a full zero-arg run is still owed%s",
         matched, total, table.concat(filters, "' '"),
         (#extra > 0) and (" · " .. table.concat(extra, " · ")) or "")))
+    print_verbose_xfail()
     os.exit(0)
 end
 local parts = { string.format("%d+%d+%d", pos_passed, neg_passed, pan_passed) }
@@ -739,36 +850,70 @@ end
 if not NO_EXE then
     table.insert(parts, string.format("%d exe twins", exe_passed))
 end
+-- The summary's second line: lock provenance, the hygiene legs, the
+-- xfail pointer. Line one stays the census.
+local tail = {}
 if not CASES_OVERRIDE and not NO_LOCK then
     local compared = lock_identical + lock_drifted + lock_errored
     local lockpart = string.format("lock %d/%d", lock_identical, compared)
-    -- Origin provenance: reset.lua stamps lock/.origin. A green run at
-    -- the same commit compared the build against itself — say so, so a
-    -- self-check never poses as a drift receipt.
-    local origin = read_file(LOCK_DIR .. "/.origin")
-    local ohash, odate = origin:match("^(%S+) locked (.-)%s*$")
-    if ohash then
-        local p = io.popen("git rev-parse --short HEAD 2>/dev/null")
-        local head = p:read("*l")
-        p:close()
-        if head and ohash == head then
-            lockpart = lockpart
-                .. string.format(" (origin = HEAD %s — self-check, not a receipt)", ohash)
-        else
-            lockpart = lockpart .. string.format(" (origin %s, %s)", ohash, odate)
-        end
+    -- The denominator states its skips (F9): the abort-xfails counted
+    -- above, plus any baseline-less case, kept separate. Who holds the
+    -- skipped locks is claimed only when the cargo test leg actually
+    -- ran — ll_locks covers the whole store; a --quick or --no-test run
+    -- that could not check that says `, unchecked`.
+    local skips = {}
+    if abort_xfail > 0 then
+        table.insert(skips, string.format("+%d abort-xfails", abort_xfail))
+        table.insert(skips, (not NO_TEST) and "held by ll_locks" or "unchecked")
     end
     if lock_missing > 0 then
-        lockpart = lockpart .. string.format(" (+%d missing)", lock_missing)
+        table.insert(skips, string.format("+%d missing", lock_missing))
+    end
+    if #skips > 0 then
+        lockpart = lockpart .. " (" .. table.concat(skips, ", ") .. ")"
     end
     table.insert(parts, lockpart)
+    -- Origin provenance: reset.lua stamps lock/.origin with the short
+    -- hash — `-dirty` when the tree it minted from was unclean — and
+    -- the time. A clean tree at that same commit is a self-check, not
+    -- a drift receipt; otherwise the summary says how far back the
+    -- mint sits, and --verbose adds the stamp's timestamp.
+    local origin = read_file(LOCK_DIR .. "/.origin")
+    local stamped, odate = origin:match("^(%S+) locked (.-)%s*$")
+    if stamped then
+        local odirty = stamped:sub(-6) == "-dirty"
+        local ohash = odirty and stamped:sub(1, -7) or stamped
+        if ohash == head_hash and not odirty and not tree_dirty then
+            table.insert(tail, string.format("origin %s (self-check%s)", ohash,
+                VERBOSE and (" · locked " .. odate) or ""))
+        else
+            local p = io.popen(
+                string.format("git rev-list --count '%s'..HEAD 2>/dev/null", ohash))
+            local n = p:read("*l")
+            p:close()
+            n = n and tonumber(n) or nil
+            local where = n and string.format("%d commits back", n) or ""
+            if VERBOSE and odate ~= "" then
+                where = where .. (where ~= "" and " · " or "") .. "locked " .. odate
+            end
+            table.insert(tail, string.format("origin %s%s%s", ohash,
+                odirty and "-dirty" or "",
+                where ~= "" and (" (" .. where .. ")") or ""))
+        end
+    end
 end
 local hygiene = {}
 if not NO_TEST and #filters == 0 then table.insert(hygiene, "test") end
 if MIRI then table.insert(hygiene, "miri") end
 if not NO_FMT then table.insert(hygiene, "fmt") end
 if not NO_CLIPPY then table.insert(hygiene, "clippy") end
-if #hygiene > 0 then table.insert(parts, table.concat(hygiene, "+") .. " clean") end
-if xfail_n > 0 then table.insert(parts, string.format("xfail %d (enveloped)", xfail_n)) end
+if #hygiene > 0 then table.insert(tail, table.concat(hygiene, "+") .. " clean") end
+if xfail_n > 0 then
+    table.insert(tail, string.format("xfail %d (target/failures/index.txt)", xfail_n))
+end
 if #xpass > 0 then table.insert(parts, string.format("%d xpass flip-ready", #xpass)) end
 print(c(GREEN, "  ALL GREEN — " .. table.concat(parts, " · ")))
+if #tail > 0 then
+    print("              · " .. table.concat(tail, " · "))
+end
+print_verbose_xfail()
