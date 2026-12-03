@@ -59,6 +59,7 @@ runtime_symbols! {
     TblSetAny => "alm_tbl_set_any" => "declare void @alm_tbl_set_any(ptr, i64, i128)",
     TblGetSkey => "alm_tbl_get_skey" => "declare void @alm_tbl_get_skey(ptr, i64, ptr, i64)",
     TblSetSkey => "alm_tbl_set_skey" => "declare void @alm_tbl_set_skey(ptr, i64, ptr)",
+    TblSetRowSkey => "alm_tbl_set_row_skey" => "declare void @alm_tbl_set_row_skey(ptr, i64, ptr)",
     TblGetAnySkey => "alm_tbl_get_any_skey" => "declare i128 @alm_tbl_get_any_skey(ptr, i64)",
     TblSetAnySkey => "alm_tbl_set_any_skey" => "declare void @alm_tbl_set_any_skey(ptr, i64, i128)",
     StrLen => "alm_str_len" => "declare i64 @alm_str_len(ptr)",
@@ -186,23 +187,23 @@ impl Used {
 mod tests {
     use super::*;
 
-    /// The length law and the order law: fifty-two rows, one per symbol,
+    /// The length law and the order law: fifty-three rows, one per symbol,
     /// in `SymId` order — the head's order is the registry's. A symbol
     /// joining or leaving the ABI is a conscious change and moves this
     /// number.
     #[test]
     fn the_registry_is_the_vocabulary_in_order() {
-        assert_eq!(SymId::ALL.len(), 52);
+        assert_eq!(SymId::ALL.len(), 53);
         assert_eq!(RT_ABI.len(), SymId::ALL.len());
         for (index, &(id, line)) in RT_ABI.iter().enumerate() {
             assert_eq!(id as usize, index, "row {index} is out of SymId order");
             assert!(line.starts_with("declare "), "{line}");
         }
-        // The three ranges, in order: the head's forty-five, the
+        // The three ranges, in order: the head's forty-six, the
         // anchor's intern, the print preamble's six.
-        assert_eq!(HEAD, 45);
+        assert_eq!(HEAD, 46);
         assert_eq!(RT_ABI[HEAD].0, SymId::StrIntern);
-        assert_eq!(PRINTS.map(|id| id as usize), [46, 47, 48, 49, 50, 51]);
+        assert_eq!(PRINTS.map(|id| id as usize), [47, 48, 49, 50, 51, 52]);
     }
 
     /// A row cannot drift from the text beside it: every declare line

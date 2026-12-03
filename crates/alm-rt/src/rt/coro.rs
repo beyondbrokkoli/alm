@@ -22,10 +22,11 @@ pub unsafe extern "C" fn alm_coro_resume(co: i64, t: *mut AlmTable) -> i64 {
         );
     }
     if unsafe { vx_coro_status(id) } == 1 && !t.is_null() {
+        let esize = unsafe { (&*t).esize };
         let mut lanes = [0u64; 3];
         for (i, lane) in lanes.iter_mut().enumerate() {
             let mut buf: u128 = 0;
-            unsafe { alm_tbl_get(t, i as i64, ptr::addr_of_mut!(buf).cast(), 16) };
+            unsafe { alm_tbl_get(t, i as i64, ptr::addr_of_mut!(buf).cast(), esize) };
             *lane = buf as u64;
         }
         unsafe { vx_coro_send(id, lanes[0], lanes[1], lanes[2]) };

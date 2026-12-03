@@ -800,3 +800,163 @@ fn run_law_border_extension_rules() {
     assert_eq!(unsafe { alm_tbl_len(t) }, 4, "border_set is monotone");
     unsafe { alm_tbl_free(t) };
 }
+
+#[test]
+fn skey_row_overwrite_reclaims_displaced_child() {
+    let parent = unsafe { alm_tbl_new(8, TABLE_FLAG_CONTAINS_TABLES) };
+    let first = unsafe { alm_tbl_new(8, 0) };
+    let second = unsafe { alm_tbl_new(8, 0) };
+    let key = str_key_of_bytes(b"x");
+
+    let a: *const u8 = ptr::addr_of!(first).cast();
+    unsafe { alm_tbl_set_row_skey(parent, key, a) };
+    let b: *const u8 = ptr::addr_of!(second).cast();
+    unsafe { alm_tbl_set_row_skey(parent, key, b) };
+
+    #[cfg(not(miri))]
+    assert_eq!(
+        unsafe { ptr::addr_of!((*first).esize).read() },
+        FREE_POISON_ESIZE,
+        "displaced string-keyed row must be reclaimed on overwrite"
+    );
+    assert_ne!(
+        unsafe { ptr::addr_of!((*second).esize).read() },
+        FREE_POISON_ESIZE,
+        "replacement string-keyed row must stay live"
+    );
+    let mut got: u64 = 0;
+    unsafe { alm_tbl_get_skey(parent, key, ptr::addr_of_mut!(got).cast(), 8) };
+    assert_eq!(got as usize, second as usize);
+    unsafe { alm_tbl_free(parent) };
+}
+
+#[test]
+fn skey_row_self_replace_reclaims_nothing() {
+    let parent = unsafe { alm_tbl_new(8, TABLE_FLAG_CONTAINS_TABLES) };
+    let child = unsafe { alm_tbl_new(8, 0) };
+    let key = str_key_of_bytes(b"self");
+
+    let slot: *const u8 = ptr::addr_of!(child).cast();
+    unsafe { alm_tbl_set_row_skey(parent, key, slot) };
+    unsafe { alm_tbl_set_row_skey(parent, key, slot) };
+
+    assert_ne!(
+        unsafe { ptr::addr_of!((*child).esize).read() },
+        FREE_POISON_ESIZE,
+        "self-replacing a string-keyed row must not free it"
+    );
+    unsafe { alm_tbl_free(parent) };
+}
+
+#[test]
+fn skey_handle_overwrite_drops_displaced_row_without_free() {
+    let parent = unsafe { alm_tbl_new(8, TABLE_FLAG_CONTAINS_TABLES) };
+    let child = unsafe { alm_tbl_new(8, 0) };
+    let key = str_key_of_bytes(b"env");
+
+    let row: *const u8 = ptr::addr_of!(child).cast();
+    unsafe { alm_tbl_set_row_skey(parent, key, row) };
+    let word: u64 = 5;
+    unsafe { alm_tbl_set_skey(parent, key, ptr::addr_of!(word).cast()) };
+
+    assert_ne!(
+        unsafe { ptr::addr_of!((*child).esize).read() },
+        FREE_POISON_ESIZE,
+        "handle skey store must drop without reclaiming borrowed cells"
+    );
+    unsafe { alm_tbl_free(child) };
+    unsafe { alm_tbl_free(parent) };
+}
+
+#[test]
+fn refused_null_row_store_is_safe() {
+    let parent = unsafe { alm_tbl_new(8, TABLE_FLAG_CONTAINS_TABLES) };
+    let null_row: u64 = 0;
+    let refused_key: i64 = -(1i64 << 62) - 1;
+    assert!(is_str_key(refused_key));
+    unsafe { alm_tbl_set_row(parent, refused_key, ptr::addr_of!(null_row).cast()) };
+    assert_eq!(unsafe { alm_tbl_len(parent) }, 0);
+    unsafe { alm_tbl_free(parent) };
+}
+
+#[test]
+fn stamp_border_does_not_overflow_at_i64_max() {
+    unsafe fn put_u64(t: *mut AlmTable, i: i64, v: u64) {
+        let cell = v;
+        unsafe { alm_tbl_set(t, i, ptr::addr_of!(cell).cast()) };
+    }
+
+    // RunBase0 with border already at i64::MAX must not panic or wrap.
+    let t0 = unsafe { alm_tbl_new(8, TABLE_FLAG_SPARSE | TABLE_FLAG_LEN_RUN) };
+    unsafe { alm_tbl_border_set(t0, i64::MAX) };
+    unsafe { put_u64(t0, i64::MAX, 1) };
+    assert_eq!(unsafe { alm_tbl_len(t0) }, i64::MAX);
+    unsafe { alm_tbl_free(t0) };
+
+    // RunBase1 with border at i64::MAX must not panic or wrap; and at
+    // border = i64::MAX - 1, physical index i64::MAX (lua = i64::MAX + 1)
+    // must not saturate to i64::MAX and falsely extend the border.
+    let t1 = unsafe { alm_tbl_new(8, TABLE_FLAG_SPARSE | TABLE_FLAG_LEN_RUN | TABLE_FLAG_BASE1) };
+    unsafe { alm_tbl_border_set(t1, i64::MAX - 1) };
+    unsafe { put_u64(t1, i64::MAX, 1) };
+    assert_eq!(unsafe { alm_tbl_len(t1) }, i64::MAX - 1);
+    unsafe { alm_tbl_border_set(t1, i64::MAX) };
+    unsafe { put_u64(t1, i64::MAX, 2) };
+    assert_eq!(unsafe { alm_tbl_len(t1) }, i64::MAX);
+    unsafe { alm_tbl_free(t1) };
+}
+
+#[test]
+fn valid_slot_addr_bounds_and_alignment() {
+    assert!(!table::valid_slot_addr(0));
+    assert!(!table::valid_slot_addr(5));
+    assert!(!table::valid_slot_addr(0x0100_0008 + 1));
+    #[cfg(not(miri))]
+    assert!(!table::valid_slot_addr(0x0100_0000));
+    assert!(table::valid_slot_addr(0x0100_0008));
+
+    #[cfg(all(target_pointer_width = "64", target_arch = "x86_64"))]
+    {
+        // Both 4-level and LA57 user addresses pass; kernel and normal
+        // finite f64 bit patterns (e.g. 1.0 = 0x3FF0_...) reject.
+        assert!(table::valid_slot_addr(0x0000_7FFF_FFFF_FFF8));
+        assert!(table::valid_slot_addr(0x0080_0000_0000_0000));
+        assert!(table::valid_slot_addr(0x00FF_FFFF_FFFF_FFF8));
+        assert!(!table::valid_slot_addr(0x0100_0000_0000_0000));
+        assert!(!table::valid_slot_addr(1.0_f64.to_bits() as usize));
+        assert!(!table::valid_slot_addr(0xFFFF_8000_0000_0000));
+    }
+    #[cfg(all(target_pointer_width = "64", target_arch = "aarch64"))]
+    {
+        // Upper 48-bit user VA and TBI-tagged user addresses pass;
+        // TTBR1 kernel addresses (bit 55 set) and tagged small offsets reject.
+        assert!(table::valid_slot_addr(0x0000_FFFF_FFFF_FFF8));
+        assert!(table::valid_slot_addr(0xAB00_FFFF_1234_5678));
+        assert!(!table::valid_slot_addr(0xAB00_0000_0000_0000));
+        assert!(!table::valid_slot_addr(0xFFFF_8000_0000_0000));
+    }
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "caller esize mismatch")]
+fn ptr_load_esize_mismatch_trips_debug_assert() {
+    struct Guard(*mut AlmTable);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            unsafe { alm_tbl_free(self.0) };
+        }
+    }
+    let guard = Guard(unsafe { alm_tbl_new(16, 0) });
+    let mut dst: u128 = 0;
+    unsafe {
+        table::ptr_load_lane::<u128>(
+            guard.0,
+            0,
+            ptr::addr_of_mut!(dst).cast(),
+            8,
+            table::get_core::<u128>,
+            "alm_tbl_get",
+        )
+    };
+}

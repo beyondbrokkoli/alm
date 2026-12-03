@@ -645,6 +645,7 @@ const SKELETON_SYMBOLS: &[&str] = &[
     "alm_tbl_set_any",
     "alm_tbl_set_any_skey",
     "alm_tbl_set_row",
+    "alm_tbl_set_row_skey",
     "alm_tbl_set_skey",
     "sys_alloc_count",
     "sys_exec_count",
@@ -1799,9 +1800,8 @@ impl Emitter<'_> {
             } => {
                 let (is_row, any_face) = store_faces(value, attrs);
                 let (table, index, value) = (table.id, *key, value.reg.id());
-                // The skey path has one symbol for both faces —
-                // string keys live in the reserved positive range,
-                // so there is no refuse arm (the backend's match).
+                // Both integer and string keys split Handle vs Row at the
+                // ABI boundary (mirroring `emit_table_set`).
                 let sym = if any_face {
                     match index {
                         TableKey::Int(_) => "alm_tbl_set_any",
@@ -1809,9 +1809,10 @@ impl Emitter<'_> {
                     }
                 } else {
                     match (is_row, index) {
-                        (_, TableKey::Str(_)) => "alm_tbl_set_skey",
-                        (true, _) => "alm_tbl_set_row",
-                        (false, _) => "alm_tbl_set",
+                        (true, TableKey::Str(_)) => "alm_tbl_set_row_skey",
+                        (false, TableKey::Str(_)) => "alm_tbl_set_skey",
+                        (true, TableKey::Int(_)) => "alm_tbl_set_row",
+                        (false, TableKey::Int(_)) => "alm_tbl_set",
                     }
                 };
                 self.call(

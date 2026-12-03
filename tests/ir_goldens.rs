@@ -252,8 +252,8 @@ fn cross_check(name: &str, dump: &str, sk: &Skeleton) {
                     (_, true) => "alm_tbl_get_skey",
                 });
             }
-            // The set's symbol: the elem clause, the face, the key's
-            // kind — the skey path has one symbol for both faces.
+            // The set's symbol: the elem clause, the face, and the key's
+            // kind — both integer and string keys split Handle vs Row.
             "table-set" => {
                 let key = key_reg(tail);
                 let skey = skeys.contains_key(&key);
@@ -262,9 +262,10 @@ fn cross_check(name: &str, dump: &str, sk: &Skeleton) {
                 got.call(match (elem, face, skey) {
                     ("Any", _, false) => "alm_tbl_set_any",
                     ("Any", _, true) => "alm_tbl_set_any_skey",
+                    (_, Some("row"), true) => "alm_tbl_set_row_skey",
                     (_, _, true) => "alm_tbl_set_skey",
-                    (_, Some("row"), _) => "alm_tbl_set_row",
-                    (_, _, _) => "alm_tbl_set",
+                    (_, Some("row"), false) => "alm_tbl_set_row",
+                    (_, _, false) => "alm_tbl_set",
                 });
             }
             // The fast store: the row prints at every layout (law 2);

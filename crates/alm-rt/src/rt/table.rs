@@ -126,13 +126,14 @@ fn stamp_border(tbl: &mut AlmTable, index: i64) {
             }
         }
         LenPolicy::RunBase0 => {
-            if index == tbl.border + 1 {
+            if tbl.border.checked_add(1) == Some(index) {
                 tbl.border = index;
             }
         }
         LenPolicy::RunBase1 => {
-            let lua = index.saturating_add(1);
-            if lua == tbl.border + 1 {
+            if let Some(lua) = index.checked_add(1)
+                && tbl.border.checked_add(1) == Some(lua)
+            {
                 tbl.border = lua;
             }
         }
@@ -354,10 +355,17 @@ macro_rules! define_table_abi {
             #[unsafe(no_mangle)]
             pub unsafe extern "C" fn $l_fn(t: *mut AlmTable, key: i64, dst: *mut u8, esize: usize) {
                 null_table_reads_zero!(t, dst, esize);
-                unsafe fn lane<C: CellRepr>(t: *mut AlmTable, key: i64, dst: *mut u8) {
-                    unsafe { C::store_dst($l_core::<C>(t, key), dst) }
+                unsafe fn lane<C: CellRepr>(
+                    t: *mut AlmTable,
+                    key: i64,
+                    dst: *mut u8,
+                    esize: usize,
+                ) {
+                    unsafe {
+                        ptr_load_lane::<C>(t, key, dst, esize, $l_core::<C>, stringify!($l_fn))
+                    }
                 }
-                esize_dispatch!(t, lane(t, key, dst), "has no cell repr");
+                esize_dispatch!(t, lane(t, key, dst, esize), "has no cell repr");
             }
         )*
         $(
@@ -399,7 +407,15 @@ define_table_abi! {
         /// for borrowed closure faces, so the bit cannot name ownership).
         alm_tbl_set_row => set_core(CellOwnership::OwnedRow),
 
-        alm_tbl_set_skey => set_skey_core(),
+        /// The string-keyed handle/scalar face: interned strings,
+        /// scalars, and borrowed closure env cells. Displaced entries
+        /// are dropped without reclaiming.
+        alm_tbl_set_skey => set_skey_core(CellOwnership::BorrowedHandle),
+
+        /// The string-keyed owned-row face: mirrors `alm_tbl_set_row`
+        /// for string keys (`t.x = {}`). Overwriting an existing row
+        /// reclaims the displaced child through `reclaim_displaced_child`.
+        alm_tbl_set_row_skey => set_skey_core(CellOwnership::OwnedRow),
     ],
     ptr_loads: [
         alm_tbl_get => get_core,
@@ -407,7 +423,7 @@ define_table_abi! {
     ],
     reg_stores: [
         alm_tbl_set_any => set_core(CellOwnership::BorrowedHandle),
-        alm_tbl_set_any_skey => set_skey_core(),
+        alm_tbl_set_any_skey => set_skey_core(CellOwnership::BorrowedHandle),
     ],
     reg_loads: [
         alm_tbl_get_any => get_core,
@@ -542,34 +558,75 @@ unsafe fn reclaim_displaced_child<C: CellRepr>(tbl: &AlmTable, old_slot: C, new_
 /// slots) and kernel islands fail it. free_tbl's child walk and the
 /// replace reclaim consult the one predicate.
 ///
-/// The 1 MiB floor is an allocator-layout assumption (system heap bases
-/// sit far above it; zero words and small-integer lanes sit below).
-/// Miri's heap base sits BELOW the floor (~1 MB in the runs), so under
-/// the interpreter the floor yields and the zero-lane + kernel-island
-/// laws carry the rejection alone.
-fn valid_slot_addr(addr: usize) -> bool {
-    #[cfg(target_pointer_width = "64")]
-    let is_user_space = addr < 0x0000_7FFF_FFFF_FFFF;
+/// The 16 MiB floor (`0x0100_0000`) is an allocator-layout assumption
+/// (system heap bases sit above it; zero words and small-integer lanes
+/// sit below). Miri's heap base sits BELOW the floor (~1 MB in the
+/// runs), so under the interpreter the floor drops to 4 KiB (`0x1000`)
+/// and the zero-lane + kernel-island laws carry the rejection alone.
+///
+/// Upper user-space bounds are architecture-aware:
+/// - `x86_64`: `< (1 << 56)` covers both 4-level (48-bit) and LA57
+///   5-level (57-bit) user VA space while rejecting kernel addresses
+///   (and normal finite `f64` bit patterns).
+/// - `aarch64`: bit 55 selects TTBR0 (user, 0) vs TTBR1 (kernel, 1),
+///   which covers 48-bit VA, 52-bit LVA, and TBI/PAC top-byte tags; the
+///   floor check runs on the untagged low 56 bits.
+/// - Other 64-bit targets: high bit clear (`(addr as isize) >= 0`).
+pub(crate) fn valid_slot_addr(addr: usize) -> bool {
+    #[cfg(all(target_pointer_width = "64", target_arch = "x86_64"))]
+    let (raw, is_user_space) = (addr, addr < (1usize << 56));
+    #[cfg(all(target_pointer_width = "64", target_arch = "aarch64"))]
+    let (raw, is_user_space) = (addr & 0x00FF_FFFF_FFFF_FFFF, (addr & (1usize << 55)) == 0);
+    #[cfg(all(
+        target_pointer_width = "64",
+        not(any(target_arch = "x86_64", target_arch = "aarch64"))
+    ))]
+    let (raw, is_user_space) = (addr, (addr as isize) >= 0);
     #[cfg(not(target_pointer_width = "64"))]
-    let is_user_space = true;
+    let (raw, is_user_space) = (addr, true);
 
     #[cfg(miri)]
     {
-        addr >= 0x1000 && is_user_space && (addr & 7) == 0
+        raw >= 0x1000 && is_user_space && (raw & 7) == 0
     }
     #[cfg(not(miri))]
     {
-        addr > 0x0100_0000 && is_user_space && (addr & 7) == 0
+        raw > 0x0100_0000 && is_user_space && (raw & 7) == 0
     }
 }
 
-unsafe fn set_skey_core<C: CellRepr>(t: *mut AlmTable, key: i64, cell: C) {
+unsafe fn set_skey_core<C: CellRepr>(
+    t: *mut AlmTable,
+    key: i64,
+    cell: C,
+    ownership: CellOwnership,
+) {
     debug_assert!(is_str_key(key), "skey store outside the reserved range");
     let tbl = unsafe { &mut *t };
-    tbl.string_keys_mut().insert(key, cell.to_lane());
+    if let Some(old) = tbl.string_keys_mut().insert(key, cell.to_lane())
+        && ownership == CellOwnership::OwnedRow
+    {
+        unsafe { reclaim_displaced_child::<C>(tbl, C::from_lane(old), cell) };
+    }
 }
 
-unsafe fn get_core<C: CellRepr>(t: *mut AlmTable, index: i64) -> C {
+pub(crate) unsafe fn ptr_load_lane<C: CellRepr>(
+    t: *mut AlmTable,
+    key: i64,
+    dst: *mut u8,
+    esize: usize,
+    load: unsafe fn(*mut AlmTable, i64) -> C,
+    surface: &'static str,
+) {
+    debug_assert_eq!(
+        esize,
+        C::ESIZE,
+        "{surface} caller esize mismatch against AlmTable header"
+    );
+    unsafe { C::store_dst(load(t, key), dst) }
+}
+
+pub(crate) unsafe fn get_core<C: CellRepr>(t: *mut AlmTable, index: i64) -> C {
     let tbl = unsafe { &mut *t };
 
     if is_str_key(index) {

@@ -203,9 +203,16 @@ unsafe fn render_cells(t: *mut RawAlmTable, depth: u32, alm_tbl_get: AlmTblGet) 
 }
 
 fn is_plausible_row(addr: usize) -> bool {
-    #[cfg(target_pointer_width = "64")]
-    let is_user_space = addr < 0x0000_7FFF_FFFF_FFFF;
+    #[cfg(all(target_pointer_width = "64", target_arch = "x86_64"))]
+    let (raw, is_user_space) = (addr, addr < (1usize << 56));
+    #[cfg(all(target_pointer_width = "64", target_arch = "aarch64"))]
+    let (raw, is_user_space) = (addr & 0x00FF_FFFF_FFFF_FFFF, (addr & (1usize << 55)) == 0);
+    #[cfg(all(
+        target_pointer_width = "64",
+        not(any(target_arch = "x86_64", target_arch = "aarch64"))
+    ))]
+    let (raw, is_user_space) = (addr, (addr as isize) >= 0);
     #[cfg(not(target_pointer_width = "64"))]
-    let is_user_space = true;
-    addr > 0x0100_0000 && is_user_space && (addr & 7) == 0
+    let (raw, is_user_space) = (addr, true);
+    raw > 0x0100_0000 && is_user_space && (raw & 7) == 0
 }

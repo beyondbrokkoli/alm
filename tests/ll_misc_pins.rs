@@ -222,3 +222,43 @@ fn w3a_crossing_faces_reject_on_both_drive_and_spawn() {
         }
     }
 }
+
+#[test]
+fn skey_row_overwrite_emits_row_skey_symbol() {
+    let row_ir = compile(
+        "local t = {}\n\
+         t.x = {1}\n\
+         t.x = {2}\n\
+         print(t.x[0])\n",
+    )
+    .expect("string-keyed row overwrite must compile");
+    assert!(
+        row_ir.contains("declare void @alm_tbl_set_row_skey(ptr, i64, ptr)"),
+        "expected @alm_tbl_set_row_skey declaration in emitted IR"
+    );
+    assert_eq!(
+        row_ir.matches("call void @alm_tbl_set_row_skey(").count(),
+        2,
+        "expected both string-keyed row stores to call @alm_tbl_set_row_skey"
+    );
+    assert!(
+        !row_ir.contains("@alm_tbl_set_skey("),
+        "row-face string-key stores must not fall back to @alm_tbl_set_skey"
+    );
+
+    let handle_ir = compile(
+        "local t = {}\n\
+         t.x = \"a\"\n\
+         t.x = \"b\"\n\
+         print(t.x)\n",
+    )
+    .expect("string-keyed handle overwrite must compile");
+    assert!(
+        handle_ir.contains("call void @alm_tbl_set_skey("),
+        "string handle stores must keep calling @alm_tbl_set_skey"
+    );
+    assert!(
+        !handle_ir.contains("@alm_tbl_set_row_skey"),
+        "string handle stores must not emit @alm_tbl_set_row_skey"
+    );
+}

@@ -367,12 +367,13 @@ pub(super) fn emit_table_set<E: Repr>(
     let (sym, flag) = match (E::REG_FACE, index) {
         (true, TableKey::Int(_)) => ("alm_tbl_set_any", SymId::TblSetAny),
         (true, TableKey::Str(_)) => ("alm_tbl_set_any_skey", SymId::TblSetAnySkey),
-        // An integer key can be refused; the row symbol carries the
-        // ownership proof. String keys live in the reserved positive
-        // range, so the skey path has no refuse arm and one symbol
-        // serves both faces.
+        // Both integer and string keys split Handle vs Row at the ABI
+        // boundary: the row symbol carries the ownership proof for
+        // refused int stores and displaced-child reclaims on overwrites
+        // (including string-keyed row overwrites such as `t.x = {}; t.x = {}`).
         (false, TableKey::Int(_)) if row_symbol => ("alm_tbl_set_row", SymId::TblSetRow),
         (false, TableKey::Int(_)) => ("alm_tbl_set", SymId::TblSet),
+        (false, TableKey::Str(_)) if row_symbol => ("alm_tbl_set_row_skey", SymId::TblSetRowSkey),
         (false, TableKey::Str(_)) => ("alm_tbl_set_skey", SymId::TblSetSkey),
     };
     decls.need(flag);
@@ -417,11 +418,51 @@ pub(super) fn emit_table_set<E: Repr>(
 
 #[cfg(test)]
 mod fast_store_tail_tests {
-    use super::emit_table_set_fast;
-    use crate::backend::decls::Used;
+    use super::{emit_table_set, emit_table_set_fast};
+    use crate::backend::decls::{SymId, Used};
     use crate::backend::seams::assert_labels_closed;
-    use crate::ir::{Int, Ptr, Reg};
+    use crate::ir::{Int, Ptr, Reg, StrKey, TableKey};
     use crate::shape::LayoutVerdict;
+
+    #[test]
+    fn skey_store_routes_row_and_handle_to_separate_symbols() {
+        let table = Reg::<Ptr>::new(1);
+        let key = TableKey::Str(Reg::<StrKey>::new(2));
+        let value = Reg::<Ptr>::new(3);
+
+        let mut allocas = String::new();
+        let mut row_code = String::new();
+        let mut row_decls = Used::default();
+        emit_table_set::<Ptr>(
+            &table,
+            &key,
+            &value,
+            true,
+            &mut allocas,
+            &mut row_code,
+            0,
+            &mut row_decls,
+        );
+        assert!(row_code.contains("@alm_tbl_set_row_skey("));
+        assert!(row_decls.has(SymId::TblSetRowSkey));
+        assert!(!row_decls.has(SymId::TblSetSkey));
+
+        let mut handle_code = String::new();
+        let mut handle_decls = Used::default();
+        emit_table_set::<Ptr>(
+            &table,
+            &key,
+            &value,
+            false,
+            &mut allocas,
+            &mut handle_code,
+            1,
+            &mut handle_decls,
+        );
+        assert!(handle_code.contains("@alm_tbl_set_skey("));
+        assert!(handle_decls.has(SymId::TblSetSkey));
+        assert!(!handle_decls.has(SymId::TblSetRowSkey));
+    }
 
     #[test]
     fn growing_diamond_closes_into_the_real_cont_block() {
