@@ -4,9 +4,9 @@
 -- EXPECT: 11
 -- EXPECT: 32
 -- EXPECT: 5
--- Post-Option A: t[0] = { 0 } (physical -1) houses in sparse_map, so
--- all four trips succeed with zero leaks; the IR lock keeps checked
--- faces and tests/neg_key_pins.rs pins P20's genuine-null-row abort.
+-- t[0] = { 0 } (physical -1 under --index-base=1) houses in
+-- sparse_map, so all four trips succeed with zero leaks; the IR lock
+-- keeps checked faces, and tests/neg_key_pins.rs pins the genuine-null-row abort.
 local t = {}
 for i = 0, 3 do
   t[i] = { i }

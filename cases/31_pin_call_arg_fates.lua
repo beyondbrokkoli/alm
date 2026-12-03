@@ -3,7 +3,7 @@
 -- EXPECT: 5
 -- EXPECT: 4
 -- EXPECT: 4
--- The last two count pins rode 3 before the p9 reversal (2026-11-18):
+-- The last two count pins rode 3 before captured tables were boxed:
 -- boxing the captured `carrier` adds one live allocation at each
 -- count print — the box cell, drained at the root exit after the
 -- prints. carrier(2) + box + mv's env.

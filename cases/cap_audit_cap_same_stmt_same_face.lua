@@ -1,6 +1,6 @@
 -- EXPECT: 42
 -- EXPECT: 42
--- Audit-mandated probe: same statement, same face, one shared
+-- Same statement, same face, one shared
 -- cell; judge-matched.
 -- Two closures minted in the SAME statement capturing the SAME binding.
 -- LuaJIT: 42, 42.

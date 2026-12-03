@@ -2,7 +2,7 @@
 -- EXPECT: 7	8	9
 -- EXPECT: 3
 -- EXPECT: nil
--- XFAIL: judge_divergence_audit/absent-nil — the below-base read
+-- XFAIL: the below-base read
 -- answers 0 (the absent-read zero-fill); the judge answers nil. Flip
 -- with the nil-as-value lane (read_before_deciding_store, int_tables).
 -- Positional entries and literal keys agree in user space: {7, 8,

@@ -1,6 +1,6 @@
 -- EXPECT: 42
 -- EXPECT: 42
--- Audit-mandated probe: the no-shadow cross-frame chain (the
+-- The no-shadow cross-frame chain (the
 -- accidental-match tier, now capture-correct by construction);
 -- judge-matched.
 -- Same chain, but the caller M has NO x at all. If the macro body

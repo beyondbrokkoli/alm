@@ -2,7 +2,7 @@
 -- EXPECT: 3
 -- EXPECT: 2
 -- EXPECT: 1	3
--- A P12-style conversion loop under base 1: the parent's pre-header
+-- A conversion loop under base 1: the parent's pre-header
 -- reserve and every fresh row's ctor reserve borrow the WIDENED
 -- register (raw bound 4 plus the loop's key_offset -1 = 3), never the
 -- condition's raw bound -- the condition keeps testing 4 while all

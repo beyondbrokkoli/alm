@@ -1,5 +1,5 @@
 -- EXPECT: 3	4	1	2	1	2
--- The prefix-vs-value order tripwire (T1): every target's key
+-- The prefix-vs-value order tripwire: every target's key
 -- evaluates BEFORE the RHS values — the judge's law (Lua 5.1 manual
 -- §2.4.3; probed on luajit 2.1.1794214635 and lua5.4, both printing
 -- 3 4 1 2 1 2). tag() appends to log in call order, so the log reads

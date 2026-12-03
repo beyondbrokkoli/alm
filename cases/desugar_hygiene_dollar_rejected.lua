@@ -3,6 +3,6 @@
 -- so '$' cannot appear in a user name and the synthetic namespace
 -- (for$limit, tuple$tN) is unreachable from source. The census may
 -- fingerprint desugars by those name strings precisely because this
--- rejection holds (archived LOGS §2, rule 2).
+-- rejection holds.
 local tuple$t0 = 1
 print(tuple$t0)

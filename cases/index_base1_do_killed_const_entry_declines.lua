@@ -1,7 +1,7 @@
 -- FLAGS: --index-base=1
 -- EXPECT: 4
 -- EXPECT: 1
--- The F2 law (do boundary), probed 2026-11-11: the do-block twin of
+-- The F2 law (do boundary): the do-block twin of
 -- the if-arm case. A kill inside a block used to lift with the
 -- block's end — the scan restored the whole declaration overlay
 -- wholesale, resurrecting the outer binding's pre-block constant, so

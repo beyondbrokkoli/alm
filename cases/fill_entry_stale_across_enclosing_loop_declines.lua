@@ -1,6 +1,6 @@
 -- EXPECT: 4
 -- EXPECT: 1
--- The F1 law, probed 2026-11-11: a plan's entry facts describe the
+-- The F1 law: a plan's entry facts describe the
 -- loop's first entry only — the walk minted entry_lb before the
 -- enclosing body's tail was recorded (`i = -2` after the inner loop),
 -- and no code path ever revisited the plan. An assignment to the

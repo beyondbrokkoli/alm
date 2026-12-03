@@ -1,5 +1,5 @@
 -- EXPECT: 4	20	0
--- The key-capture tripwire (T2): 'b[j], j = 20, j + 1' rebinds j
+-- The key-capture tripwire: 'b[j], j = 20, j + 1' rebinds j
 -- BEFORE the cell store lands — stores run right-to-left — yet the
 -- judge's b[j] reads the OLD j: every target's key evaluates before
 -- any store (Lua 5.1 manual §2.4.3; luajit and lua5.4 print 4 20 0).

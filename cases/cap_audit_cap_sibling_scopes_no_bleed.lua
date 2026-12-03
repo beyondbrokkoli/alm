@@ -2,7 +2,7 @@
 -- EXPECT: 15
 -- EXPECT: 21
 -- EXPECT: 10
--- Audit-mandated probe: sibling scopes never bleed; judge-matched.
+-- Sibling scopes never bleed; judge-matched.
 -- Sibling do-blocks declare the same name x and a closure over their
 -- own shadow; each call must mutate ITS OWN shadow, and nothing may
 -- bleed across the sibling scopes.

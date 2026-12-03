@@ -1,9 +1,9 @@
 -- EXPECT: 42
 -- EXPECT: 42
--- Audit-mandated probe, cornered 2026-11-14: a top-level fn's body
--- reads top-level x across two call frames; pre-Finding-B-fix the
--- dynamic read re-pointed to a caller shadow (alm 140, 2). The
--- capture chain now includes depth 0.
+-- A top-level fn's body reads top-level x across two call frames;
+-- before the capture-chain fix the dynamic read re-pointed to a
+-- caller shadow (alm printed 140, 2). The capture chain now
+-- includes depth 0.
 -- The deep chain is fully inline-expanded; when L1 is called from a
 -- frame that shadows x, the expanded body must still see the
 -- DEFINER's x (root), not the caller's.

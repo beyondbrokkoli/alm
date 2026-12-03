@@ -9,8 +9,6 @@ local function usage()
 Usage: lua run.lua [SUBSTR ...] [FLAGS]
   (no args)  the full battery: fmt + build + clippy + test + corpus + exe twins + lock
   SUBSTR...  run only cases whose name contains any SUBSTR
-  probe FILE diagnostic: one file through the same pipeline, archived
-             under target/probe/ (skips the fmt/clippy/test legs)
 Leak gate    positive runs (lib lane and exe twins) also gate on the
              runtime's atexit leak notice (`alm leak error:`, the
              zero-leak contract); panic lanes skip it — a death
@@ -64,23 +62,12 @@ failure (xfail envelopes don't fail the run).]])
 end
 
 local ARGS = { ... }
-local mode = "run"
-local probe_file = nil
-if ARGS[1] == "probe" then
-    mode = "probe"
-    probe_file = ARGS[2]
-    if not probe_file then
-        usage()
-        io.stderr:write("\nprobe needs a FILE argument\n")
-        os.exit(1)
-    end
-end
 
 local NO_LOCK, NO_FMT, NO_CLIPPY, NO_EXE, NO_TEST, RELOCK, MIRI = false, false, false, false, false, false, false
 local CASES_OVERRIDE = nil
 local filters = {}
 do
-    local i = (mode == "probe") and 3 or 1
+    local i = 1
     while i <= #ARGS do
         local a = ARGS[i]
         if a == "--no-lock" then
@@ -118,7 +105,7 @@ do
 end
 
 if RELOCK and (CASES_OVERRIDE or NO_LOCK or NO_FMT or NO_CLIPPY or NO_EXE or NO_TEST
-               or MIRI or #filters > 0 or mode == "probe") then
+               or MIRI or #filters > 0) then
     io.stderr:write("\n--relock must stand alone (it rewrites every baseline; verify after with a zero-arg run)\n")
     os.exit(1)
 end
@@ -293,7 +280,7 @@ local function diff_against_lock(name, is_exe)
 end
 
 -- Check formatting first (fast fail before spending time compiling)
-if mode ~= "probe" and not NO_FMT then
+if not NO_FMT then
     local ok = exec_cmd("cargo fmt --check > /dev/null 2> " .. BERR)
     if not ok then
         print(c(RED, "  ✗ cargo fmt --check failed (run `cargo fmt` and re-stage):"))
@@ -311,55 +298,7 @@ do
     end
 end
 
-if mode == "probe" then
-    local f = io.open(probe_file, "r")
-    if not f then
-        io.stderr:write("\nprobe: file not found: " .. probe_file .. "\n")
-        os.exit(1)
-    end
-    f:close()
-    local pins = parse_pins(read_file(probe_file))
-    local is_exe = flags_exe(pins.flags)
-    local ok, timed_out, compiled
-    if is_exe then
-        local comp_ok, comp_to = run_case_exe(probe_file, pins.flags)
-        compiled = comp_ok and compile_succeeded_exe()
-        if compiled then
-            local argstr = pins.args and (" " .. pins.args) or ""
-            ok, timed_out = run_exe_with(argstr, true)
-        else
-            ok, timed_out = false, comp_to
-        end
-    else
-        ok, timed_out = run_case(probe_file, pins.args, true, pins.flags)
-        compiled = compile_succeeded()
-    end
-    local name = probe_file:gsub("%.lua$", ""):gsub("(.*/)", "")
-    local dir = "target/probe"
-    os.execute("mkdir -p " .. dir)
-    os.remove(dir .. "/" .. name .. ".ll")
-    if compiled then
-        local ir_src = is_exe and "alm_out.ll" or "libalm_out.ll"
-        copy_file(ir_src, dir .. "/" .. name .. ".ll")
-    end
-    print("\n== PROBE " .. probe_file .. " ==")
-    print("  compile: " .. (compiled and "ok" or ("FAILED — " .. first_error(ERR, timed_out))))
-    print("  exit   : " .. (timed_out and "TIMEOUT" or (ok and "0" or "nonzero")))
-    local out = script_stdout()
-    if out ~= "" then print("  stdout :\n" .. out) end
-    local artifacts = {}
-    if compiled then table.insert(artifacts, ".ll IR") end
-    if #artifacts > 0 then
-        print("  artifacts : " .. table.concat(artifacts, ", "))
-    else
-        print("  artifacts : (none emitted)")
-    end
-    clean_artifacts()
-    os.exit(0)
-end
-
--- The failure archive: wiped after probe mode exits (a probe must not
--- cost the previous run's evidence) and fresh for THIS run, like diff/.
+-- The failure archive: fresh for THIS run, like diff/.
 os.execute("rm -rf '" .. FAIL_DIR .. "'")
 os.execute("mkdir -p '" .. FAIL_DIR .. "'")
 

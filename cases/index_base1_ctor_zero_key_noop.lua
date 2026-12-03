@@ -5,8 +5,8 @@
 -- EXPECT: 10	5
 -- EXPECT: 2
 -- EXPECT: 1	2	5
--- Flipped from judge_divergence_audit/zero-key under Option A: [0]
--- maps to physical -1 and routes into the table's overflow/sparse
+-- The literal [0] key under base 1 maps to physical -1 and routes
+-- into the table's overflow/sparse
 -- map, so t[0], u[0], and v[0] all read back 5 while #t/#u/#v stay
 -- untouched (0, 1, 2). A literal [0] key under base 1 mints
 -- CtorKey::Const(-1) at the parse choke point -- the first negative

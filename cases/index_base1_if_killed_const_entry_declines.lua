@@ -1,7 +1,7 @@
 -- FLAGS: --index-base=1
 -- EXPECT: 4
 -- EXPECT: 1
--- The F2 law (if boundary), probed 2026-11-11: a constant killed in
+-- The F2 law (if boundary): a constant killed in
 -- an if arm used to resurrect at the join — the ConstEnv's join read
 -- a never-populated map, so the lane admitted entry_const = Some(1)
 -- while the true entry is the arm's 0, physical -1, a store before

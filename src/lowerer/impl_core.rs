@@ -68,8 +68,8 @@ impl<'a> IrLowerer<'a> {
     /// whose only holder envs mint later. Compile state stays intact:
     /// the tail drain still serves the fall-through path with the
     /// full inventory, and each path frees its own execution exactly
-    /// once. Creations are straight-line, transitively
-    /// (leak_contract/p11/p12), which keeps every register here
+    /// once. Creations are straight-line, transitively,
+    /// which keeps every register here
     /// dominating this block.
     pub(super) fn emit_return_path_drain(&mut self) {
         let envs = self.env_regs.clone();
@@ -106,7 +106,7 @@ impl<'a> IrLowerer<'a> {
     /// The inline return's crossed-cell frees. The expansion's return
     /// edge exits the body's scopes, whose pop's free_dead_scope_cells
     /// emits into the dead continuation after the return terminated
-    /// the block (leak_contract/p4a). Every cell minted in
+    /// the block. Every cell minted in
     /// a crossed scope whose holders have not minted yet frees on THIS
     /// edge: unheld cells, and cells whose only holder envs mint later
     /// in the body — those envs never exist on this path. A cell held
@@ -121,8 +121,8 @@ impl<'a> IrLowerer<'a> {
 
     /// The break edge's crossed-cell frees: the same walk the return
     /// edge takes, scoped from the loop body's scope_cells base — a
-    /// break only exits ITS loop, so enclosing scopes' cells stay
-    /// (leak_contract/p13). Every crossed cell minted in the body
+    /// break only exits ITS loop, so enclosing scopes' cells stay.
+    /// Every crossed cell minted in the body
     /// dominates the break edge by construction: the only scopes still
     /// open on the break's compile path are the body's own, and a
     /// sibling arm's cells were popped with their scope before the

@@ -4,7 +4,7 @@
 -- EXPECT: 99	0
 -- EXPECT: 5
 -- EXPECT: 3
--- XFAIL: judge_divergence_audit/absent-nil — t[5] was never written;
+-- XFAIL: t[5] was never written;
 -- the dialect answers 0, the judge answers nil. Flip with the
 -- nil-as-value lane.
 

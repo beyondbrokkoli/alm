@@ -1,8 +1,7 @@
 -- EXPECT: 20
 -- EXPECT: 2
 -- EXPECT: 0
--- The P23 law (battery pin of
--- probes/p23_guard_offset_cross_iteration_alias.lua): two distinct
+-- Two distinct
 -- key shapes over one guard — Guard and GuardOffset(+1) — alias across
 -- iterations (trip i's offset row lands in the slot trip i + 1's guard
 -- row overwrites), and the second writer must not lose the displaced

@@ -1,6 +1,6 @@
 -- EXPECT: 2	1
 -- EXPECT: 2
--- Customer #1 (T2): name targets ride the tuple latch. 'x, y = y, x'
+-- Customer #1: name targets ride the tuple latch. 'x, y = y, x'
 -- desugars into the composition tuple_latch_swap_scalars hand-writes
 -- — the values latch into tuple$t temps, then the rebinds land
 -- right-to-left — and the judge agrees (luajit and lua5.4 both print

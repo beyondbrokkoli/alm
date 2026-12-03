@@ -1,5 +1,5 @@
 -- EXPECT: 13	0	4	8
--- XFAIL: judge_divergence_audit/reserve-panic — the pre-header's
+-- XFAIL: the pre-header's
 -- checked bound + K_eff sum overflows i64 and aborts before the
 -- first store; the judge allocates lazily and answers 13 0 4 8.
 -- Flip with the reserve-panic law.

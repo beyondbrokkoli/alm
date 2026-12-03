@@ -1,4 +1,4 @@
-//! The IR goldens: the 321 locked cases, the same enumeration
+//! The IR goldens: the 322 locked cases, the same enumeration
 //! `lower_skeleton.rs` uses — lowered with the case's own flags,
 //! rendered, and compared against `tests/goldens/ir/<name>.ir`.
 //! `ALM_BLESS=1` writes the missing or moved files (the one-time
@@ -77,7 +77,7 @@ fn blessing() -> bool {
 #[test]
 fn every_locked_cases_dump_is_frozen_and_cross_checked() {
     let names = lock_names();
-    assert_eq!(names.len(), 321, "the locked corpus moved");
+    assert_eq!(names.len(), 322, "the locked corpus moved");
     let bless = blessing();
 
     let mut born = 0usize;

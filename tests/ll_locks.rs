@@ -1,6 +1,6 @@
 //! The lock test — the first place a mismatch can only be the emitter
 //! or the debug facts the lowerer mints: every emitted `.ll` equals
-//! its lock byte for byte, the 312 clean locks and the nine
+//! its lock byte for byte, the 313 clean locks and the nine
 //! len-family locks alike, all against the frozen lock files.
 //!
 //! One normalization, on both sides: the `!DIFile` directory
@@ -101,14 +101,14 @@ fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
     // The orphan rejoined: len_reserve_default_surface's
     // case lives in alm's corpus and its lock is verified like the
     // rest — the trustworthy set is 311 + 1.
-    assert_eq!(names.len(), 312, "the trustworthy set moved");
+    assert_eq!(names.len(), 313, "the trustworthy set moved");
 
     let mut equal = 0;
     for name in &names {
         assert_byte_equal(name, &emitted(name), &read_lock_text(name));
         equal += 1;
     }
-    assert_eq!(equal, 312, "312 / 312");
+    assert_eq!(equal, 313, "313 / 313");
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn the_nine_len_family_locks_equal_the_emitted_ir_byte_for_byte() {
 #[test]
 fn the_lock_census_is_what_was_measured() {
     let names = lock_names();
-    assert_eq!(names.len(), 321, "the lock directory's size moved");
-    assert_eq!(clean_locks().len(), 312, "the trustworthy set moved");
+    assert_eq!(names.len(), 322, "the lock directory's size moved");
+    assert_eq!(clean_locks().len(), 313, "the trustworthy set moved");
     assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
 }

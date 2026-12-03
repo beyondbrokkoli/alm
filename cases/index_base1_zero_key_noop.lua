@@ -7,7 +7,7 @@
 -- and the read translates the same way and answers 5 (matching
 -- LuaJIT's hash-part handling of key 0).
 --
--- Flipped from judge_divergence_audit/zero-key under Option A.
+-- The zero key is no longer silently dropped; it routes to the map.
 local t = {}
 t[0] = 5
 print(t[0])

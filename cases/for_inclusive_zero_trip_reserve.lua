@@ -2,8 +2,8 @@
 -- EXPECT: 6
 -- EXPECT: 0
 -- EXPECT: 1
--- The inclusive zero-trip reserve (battery pin of
--- probes/p15_inclusive_zero_trip_reserve.lua, extends the P10 law): a
+-- The inclusive zero-trip reserve (extends the exclusive zero-trip
+-- law pinned by zero_trip_reserve_without_fill.lua): a
 -- zero-trip loop needs start > limit (`for i = 6, 5`); the pre-header
 -- reserve still fires from static shape and the latched bound raises
 -- the border to limit + 1 = 6 — one cell over the exclusive reserve —

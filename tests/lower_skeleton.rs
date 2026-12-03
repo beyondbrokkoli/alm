@@ -1,5 +1,5 @@
 //! The skeleton test — the first place a mismatch can only be the
-//! lowerer. Every lowered case's skeleton equals its lock: the 312
+//! lowerer. Every lowered case's skeleton equals its lock: the 313
 //! clean locks byte for byte, and the nine len-family locks the same
 //! way against alm's own lock store.
 
@@ -113,7 +113,7 @@ fn the_clean_locks_equal_their_lowered_skeletons() {
     // The orphan rejoined: len_reserve_default_surface's
     // case lives in alm's corpus and its lock is verified like the
     // rest — the trustworthy set is 311 + 1.
-    assert_eq!(names.len(), 312, "the trustworthy set moved");
+    assert_eq!(names.len(), 313, "the trustworthy set moved");
 
     let mut equal = 0;
     for name in &names {
@@ -123,7 +123,7 @@ fn the_clean_locks_equal_their_lowered_skeletons() {
         assert_skeleton_equal(name, &got, &want);
         equal += 1;
     }
-    assert_eq!(equal, 312, "312 / 312");
+    assert_eq!(equal, 313, "313 / 313");
 }
 
 #[test]

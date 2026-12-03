@@ -45,7 +45,7 @@ impl<'a> IrLowerer<'a> {
         // free_tbl's child walk consults it — an env minted 0x01 that
         // the statement's memo later hands cells to would compost
         // nothing and strand them at exit (the empty-face-first
-        // receipt: leak_contract/p7). The walk over empty or zero
+        // order). The walk over empty or zero
         // lanes skips for free, so the unconditional bit costs nothing
         // on vestigial envs.
         let flags = NewFlags {

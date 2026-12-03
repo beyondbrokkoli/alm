@@ -1,7 +1,7 @@
 -- EXPECT: 10
 -- EXPECT: 10
--- Audit-mandated probe: two same-name faces minted in one
--- statement (Closure Finding A's surface), judge-matched.
+-- Two same-name faces minted in one
+-- statement, judge-matched.
 -- Two closures minted in the SAME statement whose same-name captures
 -- resolve to DIFFERENT bindings (the shadow). LuaJIT: 10, 1.
 local function Make()

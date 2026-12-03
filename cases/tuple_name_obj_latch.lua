@@ -1,6 +1,6 @@
 -- EXPECT: 7	8
 -- EXPECT: 1
--- The obj twin of the key capture (T2): in 't[0], t = 5, u' the name
+-- The obj twin of the key capture: in 't[0], t = 5, u' the name
 -- store rebinds t before the cell store lands, and the judge's t[0]
 -- names the OLD table. So the obj latches — tuple$o0 takes the old
 -- table by move — the 5 lands in it, and the block's exit frees it:

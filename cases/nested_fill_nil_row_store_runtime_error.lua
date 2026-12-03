@@ -4,12 +4,12 @@
 -- EXPECT: 11
 -- EXPECT: 0
 -- EXPECT: 4
--- Post-Option A: physical -1 (user key 0 under --index-base=1) routes
--- into t's overflow/sparse map, so t[0] = { 0 } is housed as a live
--- row and t[0][j] writes into it cleanly (no null-row abort). Both
--- stores still ride the checked face (verified by its .ll lock); the
--- P20 genuine-null-row loop abort is pinned in tests/neg_key_pins.rs
--- and cases/nested_oob_row_store_runtime_error.lua.
+-- Physical -1 (user key 0 under --index-base=1) routes into t's
+-- overflow/sparse map, so t[0] = { 0 } is housed as a live row and
+-- t[0][j] writes into it cleanly (no null-row abort). Both stores
+-- still ride the checked face (verified by its .ll lock); the
+-- genuine-null-row loop abort is pinned in tests/neg_key_pins.rs and
+-- cases/nested_oob_row_store_runtime_error.lua.
 local t = {}
 for i = 0, 3 do
   t[i] = { i }

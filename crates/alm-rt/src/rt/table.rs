@@ -502,8 +502,8 @@ unsafe fn set_core<C: CellRepr>(t: *mut AlmTable, index: i64, cell: C, ownership
     }
     unsafe { C::store_span(ptr, cell) };
     if tbl.dense_overflow().is_some() {
-        // The overflow-park seam (probes/p22_overflow_park_dense_grow_leak.lua):
-        // a prior write to this index may have parked in the overflow map
+        // The overflow-park seam: a prior write to this index may have
+        // parked in the overflow map
         // before tbl.len grew past `index - SPARSE_THRESHOLD` and flipped the
         // write into Branch 3's dense envelope. The parked lane is the slot's
         // first occupant — an owned row the map still owns the last pointer

@@ -547,7 +547,7 @@ impl<'a> IrLowerer<'a> {
                 // pop's cell frees ride the back edge after the jump.
                 // Carry the crossed cells here — the box-analog of the
                 // break_path_frees, for the boxes the analyzer cannot
-                // name (leak_contract/p13). Path-exclusive with the
+                // name. Path-exclusive with the
                 // pop: the breaking trip leaves before the back edge,
                 // so each execution frees exactly once.
                 self.emit_break_edge_cell_frees(scope_base);
@@ -653,7 +653,7 @@ impl<'a> IrLowerer<'a> {
                 if boundary {
                     // The root drain rides the fall-through tail only;
                     // this return leaves the chunk here, so it drains
-                    // what THIS path minted (leak_contract/p1, p8).
+                    // what THIS path minted.
                     self.emit_return_path_drain();
                 } else {
                     // The expansion's return edge crosses the body's
@@ -661,7 +661,7 @@ impl<'a> IrLowerer<'a> {
                     // continuation after the terminated block. Carry
                     // the crossed cells here — the box-analog of
                     // ret_path_frees, for the boxes the analyzer
-                    // cannot name (leak_contract/p4a).
+                    // cannot name.
                     self.emit_crossed_cell_frees();
                 }
                 self.terminate(Terminator::Jump(exit));

@@ -1,6 +1,6 @@
 -- EXPECT: 1
 -- EXPECT: 2
--- Audit-mandated probe: disjoint faces share one env; judge-matched.
+-- Disjoint faces share one env; judge-matched.
 -- Sibling closures minted in ONE statement with DISJOINT capture faces.
 -- LuaJIT: 1, 2
 local function Make()

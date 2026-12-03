@@ -1,7 +1,7 @@
 -- EXPECT: 42
 -- EXPECT: 42
--- Audit-mandated probe: the env split across a statement seam;
--- judge-matched.
+-- The env split across a statement
+-- seam; judge-matched.
 -- Sibling closures created at DIFFERENT statements, same captured
 -- scalar: mutations must be visible across both (LuaJIT upvalues are
 -- one shared cell).

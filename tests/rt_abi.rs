@@ -9,7 +9,7 @@
 //!    (the registry's `CORO`); the pin checks that exception's
 //!    precondition too, so nothing else can hide in it —
 //!
-//! over the 321 locked cases; plus the string-literal law that `declare `
+//! over the 322 locked cases; plus the string-literal law that `declare `
 //! text lives in the registry alone. (The code-level single-site seams
 //! live in `tests/seam_pins.rs`.)
 
@@ -114,7 +114,7 @@ fn lock_names() -> Vec<String> {
 #[test]
 fn every_reference_is_declared_and_every_conditional_declare_is_used() {
     let names = lock_names();
-    assert_eq!(names.len(), 321, "the locked corpus moved: {}", names.len());
+    assert_eq!(names.len(), 322, "the locked corpus moved: {}", names.len());
     let mut modules = 0;
     for name in &names {
         let s = read(&emitted(name));
@@ -151,7 +151,7 @@ fn every_reference_is_declared_and_every_conditional_declare_is_used() {
         }
         modules += 1;
     }
-    assert_eq!(modules, 321);
+    assert_eq!(modules, 322);
 }
 
 fn backend_sources() -> Vec<(String, String)> {

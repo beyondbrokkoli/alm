@@ -1,5 +1,5 @@
 -- EXPECT: 8
--- XFAIL: judge_divergence_audit/reserve-panic — the pre-header
+-- XFAIL: the pre-header
 -- materializes the reserve from the raw bound, so an unfillable
 -- bound aborts before the first store; the judge allocates lazily
 -- and prints 8. Flip when reserves stop materializing eagerly from
@@ -8,7 +8,7 @@
 -- maxinteger bound is unallocatable — the allocator's checked layout
 -- math aborts loudly. Pinning the current law: pre-header
 -- over-reporting on an unfillable bound dies diagnosed (the extreme
--- data point for the P10 zero-trip decision).
+-- data point for the zero-trip reserve decision).
 local function fill()
   local t = {}
   local i = 0

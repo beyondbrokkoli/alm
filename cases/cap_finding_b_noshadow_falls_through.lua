@@ -1,6 +1,6 @@
 -- EXPECT: 42
 -- EXPECT: 42
--- Closure Finding B, the accidental-match tier: the top-level fn
+-- The accidental-match tier: the top-level fn
 -- literal captures nothing (walk_fn_def's skip(1) starts the chain
 -- past depth 0), so Get's body resolves x DYNAMICALLY at the call
 -- site — and with no shadow at any intervening frame, the dynamic

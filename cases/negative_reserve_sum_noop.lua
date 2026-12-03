@@ -1,7 +1,7 @@
 -- EXPECT: 0
 -- EXPECT: 0	0
 -- EXPECT: 1
--- The P14 law (battery pin of probes/p14_negative_reserve_sum.lua): a
+-- A
 -- zero-trip loop whose admitted offset store makes the tight reserve
 -- negative. `t[i - 5]` is GuardOffset(-4) with entry_const 5 (5 - 4 =
 -- 1 >= 0, admitted, K_eff = -4), and the guard `for i = 5, 2` never

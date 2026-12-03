@@ -2,8 +2,8 @@
 -- EXPECT: 1
 -- EXPECT: 10
 -- EXPECT: 5
--- Combines P17 (break-path unstored-row free) + base-1 zero-start
--- hash storage + inclusive limit: trip 0 is housed in sparse_map,
+-- Combines the break-path unstored-row free, base-1 zero-start
+-- hash storage, and the inclusive limit: trip 0 is housed in sparse_map,
 -- trip 1 is housed in t[1] (count = 5), and trip 2 (the inclusive
 -- boundary trip) breaks before the store and reclaims its 2-level child.
 local t = {}

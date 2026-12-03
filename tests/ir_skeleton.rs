@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 
 /// The frozen census: (symbol, cases, calls).
 const CENSUS: &[(&str, usize, usize)] = &[
-    ("alm_print_nl", 297, 975),
+    ("alm_print_nl", 298, 977),
     ("alm_tbl_get", 210, 942),
-    ("alm_print_int", 258, 913),
+    ("alm_print_int", 259, 915),
     ("alm_tbl_set", 201, 769),
     ("alm_tbl_new", 257, 769),
     ("alm_tbl_free", 255, 577),
@@ -135,15 +135,16 @@ fn exe_locks_scope_out_the_main_wrapper() {
 #[test]
 fn the_lock_census_is_what_was_measured() {
     let names = lock_names();
-    assert_eq!(names.len(), 321, "the lock directory's size moved");
+    assert_eq!(names.len(), 322, "the lock directory's size moved");
     let clean: Vec<&String> = names
         .iter()
         .filter(|n| !common::LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect();
     // The orphan rejoined: len_reserve_default_surface's
-    // case lives in alm's corpus, so the trustworthy set is 311 + 1 and
-    // its lock's skeleton rides the census below.
-    assert_eq!(clean.len(), 312, "the trustworthy set moved");
+    // case lives in alm's corpus, so the trustworthy set is 312 + 1
+    // (the promoted fn-orphan case joins) and its lock's skeleton
+    // rides the census below.
+    assert_eq!(clean.len(), 313, "the trustworthy set moved");
 
     let mut total_calls = 0;
     let mut total_brs = 0;
@@ -173,13 +174,13 @@ fn the_lock_census_is_what_was_measured() {
         }
     }
 
-    assert_eq!(total_calls, 6_660, "calls");
-    assert_eq!(total_brs, 1_784, "br");
-    assert_eq!(total_rets, 312, "ret ptr");
-    assert_eq!(total_phis, 562, "phi");
-    assert_eq!(total_lines, 9_318, "kept lines");
+    assert_eq!(total_calls, 6_664, "calls");
+    assert_eq!(total_brs, 1_789, "br");
+    assert_eq!(total_rets, 313, "ret ptr");
+    assert_eq!(total_phis, 564, "phi");
+    assert_eq!(total_lines, 9_330, "kept lines");
     assert_eq!(strregs, 52, ".alm_strreg");
-    assert_eq!(arg_kinds, 312, "@alm_arg_kind");
+    assert_eq!(arg_kinds, 313, "@alm_arg_kind");
     assert_eq!(cases.len(), 38, "the symbol set moved: {cases:?}");
 
     for (sym, c, n) in CENSUS {
@@ -225,7 +226,7 @@ fn the_len_family_locks_carry_the_run_surface_symbols() {
 #[test]
 fn every_lock_is_one_program() {
     let names = lock_names();
-    assert_eq!(names.len(), 321);
+    assert_eq!(names.len(), 322);
     for name in &names {
         let _ = common::lock_skeleton_lenient(name);
     }

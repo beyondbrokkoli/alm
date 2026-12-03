@@ -3,8 +3,7 @@
 -- EXPECT: 11
 -- EXPECT: 0
 -- EXPECT: 4
--- The P20 shape on the clean face (battery pin of
--- probes/p20_refused_outer_null_host_fast_store.lua, base-0 exclusive
+-- The refused-null-host shape on the clean face (the base-0 exclusive
 -- quadrant): a row ctor store admits to the fast lane and the inner
 -- fill's stores admit too, so the whole body rides inline faces —
 -- nothing refuses, nothing reclaims. The ledger: #t == 3 (three rows),

@@ -1,6 +1,6 @@
 -- EXPECT: 2	3
 -- EXPECT: 2
--- The double-buffer idiom (T2): 'cur, nxt = nxt, cur' in a loop body.
+-- The double-buffer idiom: 'cur, nxt = nxt, cur' in a loop body.
 -- Each table moves once into its value temp and back out through a
 -- rebind, every trip — the swap is two moves, never a copy, so the
 -- two ctors stay the only allocations. The judge prints 2 3.

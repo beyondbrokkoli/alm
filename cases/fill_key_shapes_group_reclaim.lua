@@ -9,8 +9,7 @@
 -- EXPECT: 0
 -- EXPECT: 5
 -- EXPECT: 0
--- P23 promoted (probes/p23_guard_offset_cross_iteration_alias.lua):
--- the fast-lane claim law now books per (loop, base) group, not per
+-- The fast-lane claim law books per (loop, base) group, not per
 -- (loop, base, shape). Two distinct key shapes over one guard —
 -- `t[i]` and `t[i+1]` — overlap across trips (at trip i, slot i then
 -- slot i+1; at trip i+1, slot i+1 again), so the whole group collapses
@@ -18,9 +17,9 @@
 -- backward-order arm (offset store first, guard store second — the
 -- collapse does not care which statement wins the sighting) both keep
 -- their 4-pair ledgers owned by alm_tbl_set_row's replace-reclaim.
--- Control a: the P21 law — same shape twice per trip, the first
--- sighting's slots fresh, the repeat riding the checked face (a + 3
--- pairs). Arm s: the row-stored law — loop 2's row fill rides the
+-- Control a: the set_core replace-drop law — same shape twice per
+-- trip, the first sighting's slots fresh, the repeat riding the
+-- checked face (a + 3 pairs). Arm s: the row-stored law — loop 2's row fill rides the
 -- checked face because loop 1's rows are walk-lefthind memory (s + 5
 -- pairs — the sequential twin of the group law; scalar-only fills
 -- keep the lane via the cells-hold-one-kind law, see

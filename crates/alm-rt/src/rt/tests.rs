@@ -140,8 +140,8 @@ mod strkey_tests {
 
     #[test]
     fn overflow_parked_row_is_reclaimed_when_dense_grows_into_it() {
-        // The park seam (probes/p22_overflow_park_dense_grow_leak.lua):
-        // a store above `len + SPARSE_THRESHOLD` rides Branch 2 and parks
+        // The park seam: a store above `len + SPARSE_THRESHOLD` rides
+        // Branch 2 and parks
         // the row in the overflow map (which IS tbl.sparse_map --
         // dense_overflow_mut lazily allocates it) while tbl.mode stays Dense.
         // If tbl.len later grows so the SAME index flips into Branch 3's

@@ -1,6 +1,6 @@
 -- EXPECT: 140
 -- EXPECT: 140
--- Closure Finding B, the definer-frame tier: F is called where the
+-- The definer-frame tier: F is called where the
 -- call site IS the definer frame (top level), so the dynamic read of
 -- x lands on the root register — the exact storage the judge's
 -- upvalue rides. The write lands there too, which is why both lines

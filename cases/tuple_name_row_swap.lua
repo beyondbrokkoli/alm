@@ -1,5 +1,5 @@
 -- EXPECT: 4	1
--- Rows swap through names where cells refuse (T2): 'x, y = y, x' over
+-- Rows swap through names where cells refuse: 'x, y = y, x' over
 -- two row reads rebinds the borrows — no cell ever stores a row, so
 -- the cyclic-row law that stops tuple_row_swap_rejected has nothing
 -- to refuse. The judge prints 4 1.

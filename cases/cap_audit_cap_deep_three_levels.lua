@@ -1,10 +1,10 @@
 -- EXPECT: 42
 -- EXPECT: 42
--- Audit-mandated probe: the three-deep call chain writes the
--- top-level x; the write reaches the shared cell and every
--- fold-back, so the top-level print reads the judge's answer.
--- The receipts flagged this shape as the regression skip(1)-drop
--- alone would cause (2, 42 without box-is-binding).
+-- The three-deep call chain writes the top-level x; the write
+-- reaches the shared cell and every fold-back, so the top-level
+-- print reads the judge's answer. The skip(1)-drop alone would
+-- cause the regression shape (2, 42 without box-is-binding), so
+-- box-is-binding is what keeps the write on the shared cell.
 -- Deep capture: closure nested 3 levels deep mutating a top-level local.
 -- LuaJIT: 42, 42 (the mutation is visible to the outer frame through the
 -- shared upvalue cell).

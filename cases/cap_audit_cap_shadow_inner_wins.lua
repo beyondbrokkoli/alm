@@ -1,6 +1,6 @@
 -- EXPECT: 10
 -- EXPECT: 1
--- Audit-mandated probe: the shadow wins at its own depth;
+-- The shadow wins at its own depth;
 -- judge-matched.
 -- Shadowed capture: an inner do-block shadows the captured name; two
 -- sibling closures must capture DIFFERENT cells (the shadow for the one
