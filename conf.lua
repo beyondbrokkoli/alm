@@ -72,7 +72,11 @@ end
 -- dropping pins (before the tripwire, `-- XFIAL:` loaded as prose).
 -- XFAIL is a status pin, not an expectation: its reason names the law
 -- the case is waiting for; run.lua routes the case's gate failures
--- into an expected-failure envelope while the pin stands.
+-- into an expected-failure envelope while the pin stands. The reason
+-- may run over several comment lines: the marker's text plus each
+-- immediately following comment line that carries no pin keyword,
+-- joined by one space — it ends at a blank line, a code line, or any
+-- pin line (-- EXPECT…, -- FLAGS:, -- ARGS:, -- XFAIL:).
 function parse_pins(content)
     local pins = {
         expect = {},
@@ -81,44 +85,62 @@ function parse_pins(content)
         unknown = {},
         dup_meta = {}
     }
+    local absorb = false
     for _, line in ipairs(split_lines(content)) do
         local prefix, rest = line:match("^%s*%-%-%s*(EXPECT[_A-Z]*):%s?(.*)$")
-        if prefix then
-            if prefix == "EXPECT" then
-                table.insert(pins.expect, rest)
-            elseif prefix == "EXPECT_BUILD_FAIL" then
-                table.insert(pins.build_fail, rest)
-            elseif prefix == "EXPECT_PANIC" then
-                table.insert(pins.panic, rest)
+        local key
+        if not prefix then
+            key, rest = line:match("^%s*%-%-%s*([A-Z][A-Z_]*):%s*(.*)$")
+        end
+        if prefix or key then
+            absorb = false
+            if prefix then
+                if prefix == "EXPECT" then
+                    table.insert(pins.expect, rest)
+                elseif prefix == "EXPECT_BUILD_FAIL" then
+                    table.insert(pins.build_fail, rest)
+                elseif prefix == "EXPECT_PANIC" then
+                    table.insert(pins.panic, rest)
+                else
+                    table.insert(pins.unknown, prefix)
+                end
+            elseif key == "ARGS" then
+                if rest == "" then
+                    table.insert(pins.unknown, "ARGS (no value)")
+                else
+                    if pins.args then table.insert(pins.dup_meta, "ARGS") end
+                    pins.args = rest
+                end
+            elseif key == "FLAGS" then
+                if rest == "" then
+                    table.insert(pins.unknown, "FLAGS (no value)")
+                else
+                    if pins.flags then table.insert(pins.dup_meta, "FLAGS") end
+                    pins.flags = rest
+                end
+            elseif key == "XFAIL" then
+                if rest == "" then
+                    table.insert(pins.unknown, "XFAIL (no reason)")
+                else
+                    if pins.xfail then table.insert(pins.dup_meta, "XFAIL") end
+                    pins.xfail = rest
+                    absorb = true
+                end
             else
-                table.insert(pins.unknown, prefix)
+                table.insert(pins.unknown, key)
             end
-        else
-            local key, rest = line:match("^%s*%-%-%s*([A-Z][A-Z_]*):%s*(.*)$")
-            if key then
-                if key == "ARGS" then
-                    if rest == "" then
-                        table.insert(pins.unknown, "ARGS (no value)")
-                    else
-                        if pins.args then table.insert(pins.dup_meta, "ARGS") end
-                        pins.args = rest
-                    end
-                elseif key == "FLAGS" then
-                    if rest == "" then
-                        table.insert(pins.unknown, "FLAGS (no value)")
-                    else
-                        if pins.flags then table.insert(pins.dup_meta, "FLAGS") end
-                        pins.flags = rest
-                    end
-                elseif key == "XFAIL" then
-                    if rest == "" then
-                        table.insert(pins.unknown, "XFAIL (no reason)")
-                    else
-                        if pins.xfail then table.insert(pins.dup_meta, "XFAIL") end
-                        pins.xfail = rest
+        elseif absorb then
+            local trimmed = line:match("^%s*(.-)%s*$")
+            if trimmed == "" then
+                absorb = false
+            else
+                local body = trimmed:match("^%-%-%s*(.-)%s*$")
+                if body then
+                    if body ~= "" then
+                        pins.xfail = pins.xfail .. " " .. body
                     end
                 else
-                    table.insert(pins.unknown, key)
+                    absorb = false
                 end
             end
         end

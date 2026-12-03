@@ -19,11 +19,15 @@ XFAIL pin    -- XFAIL: <reason> marks a case whose gate failures are
              hold once the named law lands, and the envelope keeps
              the case visible (dim lines, archived evidence) without
              failing the run. When every gate comes back green, the
-             summary nags — flip the pin and relock. Runtime-
-             aspirational only: an xfail positive must compile today
-             (relock aborts otherwise); a guard that should reject a
-             compile rides the negative lane, where xfail means "the
-             guard does not fire yet".
+             summary nags — flip the pin and relock. The reason is
+             the marker's text plus each immediately following
+             comment line that carries no pin keyword, joined by one
+             space; it ends at a blank line, a code line, or any pin
+             line (-- EXPECT…, -- FLAGS:, -- ARGS:, -- XFAIL:).
+             Runtime-aspirational only: an xfail positive must compile
+             today (relock aborts otherwise); a guard that should
+             reject a compile rides the negative lane, where xfail
+             means "the guard does not fire yet".
 Failures     every gate failure prints one specific line and archives
              the evidence (stdout, stderr, IR, lock diff, want/got)
              under target/failures/<case>.<lane>/ — the console never

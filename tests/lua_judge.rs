@@ -144,7 +144,7 @@ fn first_diff(want: &[String], got: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod laws {
-    use super::{Out, Verdict, first_diff, judge};
+    use super::{Out, Verdict, first_diff, judge, parse_pins};
 
     fn out(lines: &[&str]) -> Out {
         lines.iter().map(|l| l.to_string()).collect()
@@ -222,6 +222,34 @@ mod laws {
             first_diff(&want, &out(&["a", "b", "c"])),
             Some("line 3: want '<none>', got 'c'".to_string())
         );
+    }
+
+    /// The XFAIL reason is the marker's text plus each immediately
+    /// following comment line that carries no pin keyword, joined by
+    /// one space — it stops at a blank line, a code line, or any pin
+    /// line. The census behavior stays: xfail ⇔ marker present.
+    #[test]
+    fn xfail_reason_joins_until_it_must_stop() {
+        // A three-line marker joins into one sentence.
+        let pins = parse_pins(
+            "-- EXPECT: 1\n-- XFAIL: the law waits\n-- for its lane\n-- to land\nlocal t = {}\n",
+        );
+        assert!(pins.xfail);
+        assert_eq!(
+            pins.xfail_reason.as_deref(),
+            Some("the law waits for its lane to land")
+        );
+        // A blank line ends the reason; later prose is not absorbed.
+        let pins = parse_pins("-- XFAIL: first paragraph\n\n-- prose of a new paragraph\n");
+        assert!(pins.xfail);
+        assert_eq!(pins.xfail_reason.as_deref(), Some("first paragraph"));
+        // A pin line after the marker ends the reason and still parses.
+        let pins = parse_pins("-- XFAIL: the reason\n-- FLAGS: --len=reserve\n-- more prose\n");
+        assert!(pins.xfail);
+        assert_eq!(pins.xfail_reason.as_deref(), Some("the reason"));
+        assert_eq!(pins.flags.as_deref(), Some("--len=reserve"));
+        // The marker alone carries the census: xfail ⇔ marker present.
+        assert!(parse_pins("-- XFAIL:\n").xfail);
     }
 }
 
@@ -584,7 +612,13 @@ struct Census {
 // ————————————————————————————————————————————————————————————————————————
 // The pin grammar, mirrored from `conf.lua`'s `parse_pins`: optional
 // leading whitespace, `--`, optional whitespace, an ALLCAPS/underscore
-// prefix, a colon, one optional space, the rest verbatim.
+// prefix, a colon, one optional space, the rest verbatim. An XFAIL
+// reason may run over several comment lines: the marker's text plus
+// each immediately following comment line that carries no pin
+// keyword, joined by one space — it ends at a blank line, a code
+// line, or any pin line (`-- EXPECT…`, `-- FLAGS:`, `-- ARGS:`,
+// `-- XFAIL:`). The census behavior stays exact: xfail ⇔ marker
+// present; the joined reason rides along.
 // ————————————————————————————————————————————————————————————————————————
 
 #[derive(Default)]
@@ -593,6 +627,7 @@ struct Pins {
     build_fail: bool,
     panic: bool,
     xfail: bool,
+    xfail_reason: Option<String>,
     args: bool,
     flags: Option<String>,
 }
@@ -614,18 +649,49 @@ fn pin_line(line: &str) -> Option<(&str, &str)> {
 
 fn parse_pins(text: &str) -> Pins {
     let mut pins = Pins::default();
+    let mut absorb = false;
     for raw in text.lines() {
-        let Some((prefix, rest)) = pin_line(raw) else {
+        if let Some((prefix, rest)) = pin_line(raw) {
+            absorb = false;
+            match prefix {
+                "EXPECT" => pins.expect.push(rest.to_string()),
+                "EXPECT_BUILD_FAIL" => pins.build_fail = true,
+                "EXPECT_PANIC" => pins.panic = true,
+                "FLAGS" => pins.flags = Some(rest.to_string()),
+                "ARGS" => pins.args = true,
+                "XFAIL" => {
+                    pins.xfail = true;
+                    if !rest.is_empty() {
+                        pins.xfail_reason = Some(rest.to_string());
+                        absorb = true;
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if !absorb {
+            continue;
+        }
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            absorb = false;
+            continue;
+        }
+        let Some(body) = trimmed.strip_prefix("--") else {
+            absorb = false;
             continue;
         };
-        match prefix {
-            "EXPECT" => pins.expect.push(rest.to_string()),
-            "EXPECT_BUILD_FAIL" => pins.build_fail = true,
-            "EXPECT_PANIC" => pins.panic = true,
-            "FLAGS" => pins.flags = Some(rest.to_string()),
-            "ARGS" => pins.args = true,
-            "XFAIL" => pins.xfail = true,
-            _ => {}
+        let body = body.trim();
+        if body.is_empty() {
+            continue;
+        }
+        match &mut pins.xfail_reason {
+            Some(reason) => {
+                reason.push(' ');
+                reason.push_str(body);
+            }
+            None => pins.xfail_reason = Some(body.to_string()),
         }
     }
     pins
