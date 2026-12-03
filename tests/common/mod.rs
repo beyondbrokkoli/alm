@@ -47,6 +47,27 @@ pub fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The release binary the judge must judge — `ALM_BIN` overrides,
+/// else the workspace's `target/release/alm`.
+pub fn alm_bin() -> PathBuf {
+    if let Ok(custom) = std::env::var("ALM_BIN") {
+        return PathBuf::from(custom);
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/release/alm")
+}
+
+/// Whatever cargo built beside the test executable (debug under plain
+/// `cargo test`) — a second resolver on purpose: which compiler a test
+/// runs is behavior.
+pub fn alm_bin_beside_tests() -> PathBuf {
+    std::env::current_exe()
+        .unwrap()
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.join("alm"))
+        .expect("no alm binary in the test executable's profile dir")
+}
+
 /// The deterministic xorshift64* generator — the mutation and purity
 /// tests' base pool.
 pub struct Rng(u64);
@@ -675,6 +696,31 @@ pub fn locks_dir() -> PathBuf {
     // none; the initiation ritual on new ground is
     // `cargo build --release --workspace && lua reset.lua`.
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lock")
+}
+
+/// The lock store's names, sorted: every `.ll` under `locks_dir()`.
+pub fn lock_names() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(locks_dir())
+        .expect(
+            "the lock store lock/ is absent — locks are local by design, \
+             never committed: mint them with `cargo build --release \
+             --workspace` + `lua reset.lua`, then regrow the goldens with \
+             `ALM_BLESS=1 cargo test`",
+        )
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
+        .map(|p| {
+            p.file_stem()
+                .expect("a lock file has a stem")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    // Every lock's case lives in alm's corpus, so every lock rides
+    // the golden walk.
+    names
 }
 
 pub fn lock_skeleton(name: &str) -> Skeleton {
@@ -2115,6 +2161,15 @@ pub fn read_lock_text(name: &str) -> String {
 pub fn case_text_of(name: &str) -> String {
     let path = cases_dir().join(format!("{name}.lua"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
+}
+
+/// The program's `source_file` for a lock's case: the case's real
+/// path, the way the CLI resolves it.
+pub fn case_path(name: &str) -> String {
+    cases_dir()
+        .join(format!("{name}.lua"))
+        .display()
+        .to_string()
 }
 
 /// The lock census's one normalization: every lock

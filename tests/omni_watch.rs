@@ -41,7 +41,7 @@
 
 mod common;
 
-use common::{cases_dir, collect_lua_files, module_root};
+use common::{alm_bin, cases_dir, collect_lua_files, module_root};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output};
@@ -57,13 +57,6 @@ const ALM_EVENTS: u64 = 12_239;
 const ALM_DRAGS: u64 = 3;
 
 const HEADER: &str = "[omni] ══ omni report ══";
-
-fn alm_bin() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_BIN") {
-        return PathBuf::from(custom);
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/release/alm")
-}
 
 /// One report line's four numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

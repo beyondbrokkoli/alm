@@ -17,7 +17,7 @@ mod common;
 
 use alm::backend::decls::{ANCHOR_GAPS, CORO, PRINTS, RT_ABI, SymId};
 use alm::pipeline::Stage;
-use common::{case_text_of, cases_dir, compiled, locks_dir};
+use common::{case_path, case_text_of, compiled, lock_names};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -77,13 +77,6 @@ fn read(text: &str) -> Symbols {
     s
 }
 
-fn case_path(name: &str) -> String {
-    cases_dir()
-        .join(format!("{name}.lua"))
-        .display()
-        .to_string()
-}
-
 fn emitted(name: &str) -> String {
     match compiled(case_path(name), case_text_of(name), true) {
         Ok(text) => text,
@@ -92,28 +85,6 @@ fn emitted(name: &str) -> String {
         }
         Err((stage, msg)) => panic!("{name}: a locked case refused at {stage:?}: {msg}"),
     }
-}
-
-fn lock_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect(
-            "the lock store lock/ is absent — locks are local by design, \
-             never committed: mint them with `cargo build --release \
-             --workspace` + `lua reset.lua`, then regrow the goldens with \
-             `ALM_BLESS=1 cargo test`",
-        )
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
-        .map(|p| {
-            p.file_stem()
-                .expect("a lock file has a stem")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names
 }
 
 #[test]

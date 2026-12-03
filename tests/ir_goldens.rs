@@ -36,38 +36,9 @@
 mod common;
 
 use alm::pipeline::Stage;
-use common::{Skeleton, cases_dir, ir_skeleton, locks_dir, lowered};
+use common::{Skeleton, case_text_of, ir_skeleton, lock_names, lowered};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-
-fn lock_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect(
-            "the lock store lock/ is absent — locks are local by design, \
-             never committed: mint them with `cargo build --release \
-             --workspace` + `lua reset.lua`, then regrow the goldens with \
-             `ALM_BLESS=1 cargo test`",
-        )
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
-        .map(|p| {
-            p.file_stem()
-                .expect("a lock file has a stem")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    // Every lock's case lives in alm's corpus, so every lock rides
-    // the golden walk.
-    names
-}
-
-fn case_text(name: &str) -> String {
-    let path = cases_dir().join(format!("{name}.lua"));
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
-}
 
 fn goldens_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/ir")
@@ -87,7 +58,7 @@ fn every_locked_cases_dump_is_frozen_and_cross_checked() {
     let mut missing: Vec<String> = Vec::new();
     let mut moved: Vec<String> = Vec::new();
     for name in &names {
-        let text = case_text(name);
+        let text = case_text_of(name);
         let program = match lowered(name.clone(), text, true) {
             Ok(program) => program,
             Err((Stage::Panicked, msg)) => {

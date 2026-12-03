@@ -9,17 +9,9 @@ mod common;
 use alm::pipeline;
 use alm::source::SourceFile;
 use alm::surface::{Flag, Surface};
+use common::alm_bin_beside_tests;
 use std::path::Path;
 use std::process::Command;
-
-fn alm_binary() -> std::path::PathBuf {
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("alm"))
-        .expect("the debug layout")
-}
 
 /// The nine flipped cases and their judge stdout (LuaJIT 2.1.1795119671,
 /// verified at the flip; the driver runs the compiled module over the
@@ -61,7 +53,7 @@ fn the_nine_flipped_cases_run_to_the_judge_stdout() {
         .unwrap();
         // The boundary words ride AFTER the source file (the CLI's
         // law): flags, -o, source, then the boundary's words.
-        let mut cmd = Command::new(alm_binary());
+        let mut cmd = Command::new(alm_bin_beside_tests());
         cmd.arg("--len=run")
             .arg("-o")
             .arg(dir.join("libalm_out.so"));
@@ -121,7 +113,7 @@ fn the_default_surface_stays_the_reserve_law() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(&case, dir.join(format!("{}.lua", DEFAULT_SURFACE.0))).unwrap();
-    let out = Command::new(alm_binary())
+    let out = Command::new(alm_bin_beside_tests())
         .arg("-o")
         .arg(dir.join("libalm_out.so"))
         .arg(dir.join(format!("{}.lua", DEFAULT_SURFACE.0)))
@@ -222,7 +214,7 @@ fn mixed_ctor_flush_and_offset_fill_pins() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("t.lua"), source).unwrap();
-        let mut cmd = Command::new(alm_binary());
+        let mut cmd = Command::new(alm_bin_beside_tests());
         cmd.args(*flags).arg("-o").arg(dir.join("libalm_out.so"));
         cmd.arg(dir.join("t.lua"));
         for word in *args {

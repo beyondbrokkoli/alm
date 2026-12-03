@@ -63,10 +63,10 @@
 
 mod common;
 
-use common::cases_dir;
+use common::{alm_bin, cases_dir};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -762,13 +762,6 @@ fn script_stdout(raw: &Out) -> Out {
         })
         .cloned()
         .collect()
-}
-
-fn alm_bin() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_BIN") {
-        return PathBuf::from(custom);
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/release/alm")
 }
 
 /// One Lua lane's outcome: the observable on a clean run, the refusal

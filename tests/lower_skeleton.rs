@@ -6,7 +6,7 @@
 mod common;
 
 use common::{
-    LEN_FAMILY_LOCKS, cases_dir, ir_skeleton, lock_skeleton, locks_dir, lowered, standalone_of,
+    LEN_FAMILY_LOCKS, case_text_of, ir_skeleton, lock_names, lock_skeleton, lowered, standalone_of,
 };
 
 /// The four `--exe` locks.
@@ -23,33 +23,6 @@ const MODULE_ROOT_LOCKS: &[&str] = &[
     "require_chain",
     "require_two_modules",
 ];
-
-fn lock_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect(
-            "the lock store lock/ is absent — locks are local by design, \
-             never committed: mint them with `cargo build --release \
-             --workspace` + `lua reset.lua`, then regrow the goldens with \
-             `ALM_BLESS=1 cargo test`",
-        )
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
-        .map(|p| {
-            p.file_stem()
-                .expect("a lock file has a stem")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names
-}
-
-fn case_text(name: &str) -> String {
-    let path = cases_dir().join(format!("{name}.lua"));
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
-}
 
 /// The failure's report: the case, the first differing line, the two
 /// datums — never the whole skeleton. Three explicit cases: a first
@@ -99,7 +72,7 @@ fn assert_skeleton_equal(name: &str, got: &common::Skeleton, want: &common::Skel
 /// A locked case must lower: a refusal here is a bug, and a
 /// `Panicked` is counted and asserted zero.
 fn lower_locked(name: &str) -> alm::ir::IrProgram {
-    let text = case_text(name);
+    let text = case_text_of(name);
     match lowered(name.to_string(), text, true) {
         Ok(program) => program,
         Err((alm::pipeline::Stage::Panicked, msg)) => {
@@ -153,7 +126,7 @@ fn the_nine_len_family_locks_equal_their_lowered_skeletons() {
 #[test]
 fn exe_locks_lower_standalone() {
     for name in EXE_LOCKS {
-        let text = case_text(name);
+        let text = case_text_of(name);
         assert!(
             standalone_of(&text),
             "{name}: an --exe case's FLAGS must arm standalone"

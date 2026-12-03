@@ -15,18 +15,9 @@ mod common;
 
 use alm::pipeline::Stage;
 use common::{
-    LEN_FAMILY_LOCKS, case_text_of, cases_dir, compiled, locks_dir, normalize_difile,
+    LEN_FAMILY_LOCKS, case_path, case_text_of, compiled, lock_names, normalize_difile,
     read_lock_text,
 };
-
-/// The program's `source_file` for a lock's case: the case's real path,
-/// the way the CLI resolves it.
-fn case_path(name: &str) -> String {
-    cases_dir()
-        .join(format!("{name}.lua"))
-        .display()
-        .to_string()
-}
 
 /// The emitted `.ll` for a locked case — a refusal here is a bug,
 /// and a `Panicked` is counted and asserted zero.
@@ -69,28 +60,6 @@ fn assert_byte_equal(name: &str, got: &str, want: &str) {
         show("alm : ", &g),
         show("lock: ", &w),
     );
-}
-
-fn lock_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(locks_dir())
-        .expect(
-            "the lock store lock/ is absent — locks are local by design, \
-             never committed: mint them with `cargo build --release \
-             --workspace` + `lua reset.lua`, then regrow the goldens with \
-             `ALM_BLESS=1 cargo test`",
-        )
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
-        .map(|p| {
-            p.file_stem()
-                .expect("a lock file has a stem")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names
 }
 
 fn clean_locks() -> Vec<String> {

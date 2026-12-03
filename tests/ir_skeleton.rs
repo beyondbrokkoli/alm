@@ -47,28 +47,6 @@ const CENSUS: &[(&str, usize, usize)] = &[
     ("alm_tbl_set_any_skey", 1, 2),
 ];
 
-fn lock_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(common::locks_dir())
-        .expect(
-            "the lock store lock/ is absent — locks are local by design, \
-             never committed: mint them with `cargo build --release \
-             --workspace` + `lua reset.lua`, then regrow the goldens with \
-             `ALM_BLESS=1 cargo test`",
-        )
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.to_string_lossy() == "ll"))
-        .map(|p| {
-            p.file_stem()
-                .expect("a lock file has a stem")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names
-}
-
 #[test]
 fn lock_skeleton_reader_agrees_with_known_counts() {
     let s = common::lock_skeleton("24_pin_ctor_temp_lifetime");
@@ -139,7 +117,7 @@ fn exe_locks_scope_out_the_main_wrapper() {
 
 #[test]
 fn the_lock_census_is_what_was_measured() {
-    let names = lock_names();
+    let names = common::lock_names();
     assert_eq!(names.len(), 322, "the lock directory's size moved");
     let clean: Vec<&String> = names
         .iter()
@@ -229,7 +207,7 @@ fn the_len_family_locks_carry_the_run_surface_symbols() {
 
 #[test]
 fn every_lock_is_one_program() {
-    let names = lock_names();
+    let names = common::lock_names();
     assert_eq!(names.len(), 322);
     for name in &names {
         let _ = common::lock_skeleton_lenient(name);

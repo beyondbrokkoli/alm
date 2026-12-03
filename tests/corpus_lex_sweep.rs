@@ -8,31 +8,12 @@
 //! fixtures) must lex with zero refusals, monotone non-overlapping byte
 //! spans, and byte-identical determinism across two runs.
 
+mod common;
+
 use alm::lexer::{self, kind_name};
 use alm::source::SourceFile;
+use common::{cases_dir, collect_lua_files};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-
-fn cases_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_CASES_DIR") {
-        return PathBuf::from(custom);
-    }
-    // alm's own corpus — the cases of record.
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cases")
-}
-
-fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("corpus dir {} unreadable: {e}", dir.display()));
-    for entry in entries {
-        let path = entry.expect("corpus entry").path();
-        if path.is_dir() {
-            collect_lua_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "lua") {
-            out.push(path);
-        }
-    }
-}
 
 /// The variant-coverage golden: the frozen corpus exercises exactly this
 /// set of token variants. The lexer unit tests enumerate every variant

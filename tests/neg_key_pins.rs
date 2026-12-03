@@ -14,17 +14,10 @@
 //! 5. `OwnedRow` stored at `t[0]`, overwritten, read back, and freed at
 //!    exit leaks zero tables.
 
-use std::path::PathBuf;
-use std::process::{Command, Output};
+mod common;
 
-fn alm_binary() -> PathBuf {
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("alm"))
-        .expect("the debug layout")
-}
+use common::alm_bin_beside_tests;
+use std::process::{Command, Output};
 
 fn compile_and_run(tag: &str, flags: &[&str], source: &str) -> Output {
     let dir = std::env::temp_dir().join(format!("alm_neg_key_pin_{}_{}", std::process::id(), tag));
@@ -34,7 +27,7 @@ fn compile_and_run(tag: &str, flags: &[&str], source: &str) -> Output {
     let so_path = dir.join("libalm_out.so");
     std::fs::write(&src_path, source).unwrap();
 
-    let mut cmd = Command::new(alm_binary());
+    let mut cmd = Command::new(alm_bin_beside_tests());
     for flag in flags {
         cmd.arg(flag);
     }

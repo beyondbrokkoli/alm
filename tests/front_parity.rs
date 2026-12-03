@@ -14,16 +14,9 @@
 mod common;
 
 use alm::dump::render_ast;
-use common::{cases_dir, collect_lua_files, is_front_refusal, parse_on_big_stack};
-use std::path::{Path, PathBuf};
+use common::{alm_bin, cases_dir, collect_lua_files, is_front_refusal, parse_on_big_stack};
+use std::path::Path;
 use std::process::Command;
-
-fn alm_bin() -> PathBuf {
-    if let Ok(custom) = std::env::var("ALM_BIN") {
-        return PathBuf::from(custom);
-    }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/release/alm")
-}
 
 /// One negative case: its FLAGS words, read from the `--` header
 /// grammar (run.lua `parse_pins` keys).
