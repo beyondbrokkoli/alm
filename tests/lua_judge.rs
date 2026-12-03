@@ -19,7 +19,7 @@
 //! their agreement. `consensus_pass_implies_both` is the load-bearing
 //! law — a pass means alm agreed with both runtimes, not with either.
 //!
-//! The corpus splits five ways, and four of them are frozen here so
+//! The corpus splits five ways, and all five are frozen here so
 //! every drift is a named failure, never a silent skip:
 //!
 //! * **judged** — both runtimes ran clean and agreed, alm agreed too.
@@ -44,12 +44,15 @@
 //! * **skip classes** — panic/negative lanes, XFAIL pins, `-- ARGS:`,
 //!   explicit `-- FLAGS:`, side-effect words, pinless positives.
 //!   Frozen counts, the omni-watch census idiom.
-//! * **judge divergence** — `lua5.4` and `luajit` disagree where both
-//!   ran clean. The frozen count is zero: on this corpus the two
-//!   presets that share one surface have never split. The first split
-//!   is the flag that divides `Preset::Lua54` from `Preset::Luajit`
-//!   (`presets.rs`) — four candidates are already catalogued under
-//!   `Law::FloorDiv`.
+//! * **judge divergence / `LUA_SPLITS`** — `lua5.4` and `luajit`
+//!   disagree where both ran clean. The corpus holds exactly one such
+//!   split, and it is catalogued, never skipped: `main_diff` under
+//!   `Law::IntRender` — lua5.4 prints the Phase Z checksum integer
+//!   exactly, LuaJIT's doubles render `6.0047995030733e+15`, and alm's
+//!   default surface sides with lua5.4, so the case's pins ride the
+//!   lua5.4 side. Any further split is the flag that divides
+//!   `Preset::Lua54` from `Preset::Luajit` (`presets.rs`) — four
+//!   candidates are already catalogued under `Law::FloorDiv`.
 //!
 //! alm's **release** binary is judged (`ALM_BIN`, else
 //! `target/release/alm`; `cargo test` does not rebuild it — the same
@@ -294,6 +297,11 @@ enum Law {
     /// the case terminates under alm within its pin, but the Lua lane
     /// is stopped by its timeout.
     FillCollapse,
+    /// The corpus's one runtime-vs-runtime split: lua5.4 prints the
+    /// large integer checksum exactly; LuaJIT's doubles render the
+    /// same value `6.0047995030733e+15`. alm's default surface sides
+    /// with lua5.4 — a law of the two runtimes, not an alm divergence.
+    IntRender,
 }
 
 impl Law {
@@ -325,6 +333,9 @@ impl Law {
             }
             Law::FillCollapse => {
                 "alm's fill law collapses a loop nest real Lua runs literally; the Lua lane times out"
+            }
+            Law::IntRender => {
+                "lua5.4 prints the integer exactly; LuaJIT's doubles render 6.0047995030733e+15"
             }
         }
     }
@@ -463,6 +474,16 @@ const LUA_DIVERGENCES: &[(&str, Law, Compat)] = &[
     ),
 ];
 
+/// Cases both runtimes run clean but disagree with each other — the
+/// corpus's runtime splits, one entry per split with its law. The
+/// class re-verifies every run via [`verify_split`]: both runtimes
+/// must still run clean, must still disagree, and alm's default
+/// surface must still side with lua5.4 and with the case's own pins.
+/// A split is a law of the two runtimes, not an alm defect, so the
+/// case's pins are re-authored to the lua5.4 side and the entry rides
+/// here instead of an XFAIL marker.
+const LUA_SPLITS: &[(&str, Law)] = &[("main_diff.lua", Law::IntRender)];
+
 /// Cases real Lua cannot run at all, with the law that keeps them out
 /// of the judge. Every entry re-verifies every run: the first runtime
 /// that runs the case clean promotes it — to the judged set if it
@@ -590,7 +611,7 @@ const NOT_POSITIVE: usize = 131;
 const FLAGGED: usize = 43;
 const ARGS_PINNED: usize = 37;
 const PINLESS: usize = 12;
-const XFAIL: usize = 7;
+const XFAIL: usize = 6;
 const SIDE_EFFECT: usize = 1;
 const JUDGED_PASS: usize = 102;
 const JUDGE_DIVERGED: usize = 0;
@@ -605,6 +626,7 @@ struct Census {
     pinless: usize,
     outside: usize,
     divergence: usize,
+    splits: usize,
     judged_diverged: usize,
     pass: usize,
 }
@@ -970,6 +992,9 @@ fn judge_the_corpus() {
         {
             census.divergence += 1;
             verify_divergence(entry, *law, *compat, &pins.expect, &alm, &mut failures);
+        } else if let Some((entry, law)) = LUA_SPLITS.iter().find(|(n, _)| n == name) {
+            census.splits += 1;
+            verify_split(entry, *law, &pins.expect, &alm, &mut failures);
         } else {
             judge_case(&alm, &path, name, &mut census, &mut failures);
         }
@@ -986,6 +1011,10 @@ fn judge_the_corpus() {
         (
             LUA_OUTSIDE.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
             "LUA_OUTSIDE",
+        ),
+        (
+            LUA_SPLITS.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            "LUA_SPLITS",
         ),
     ] {
         for name in name {
@@ -1032,6 +1061,13 @@ fn judge_the_corpus() {
         LUA_DIVERGENCES.len()
     );
     assert_eq!(
+        census.splits,
+        LUA_SPLITS.len(),
+        "the LUA_SPLITS census moved ({} ran vs {} catalogued)",
+        census.splits,
+        LUA_SPLITS.len()
+    );
+    assert_eq!(
         census.pass, JUDGED_PASS,
         "the judged-pass census moved ({} vs frozen {JUDGED_PASS}) — \
          a case entered or left the judged set without a catalog move",
@@ -1040,7 +1076,7 @@ fn judge_the_corpus() {
     assert_eq!(
         census.judged_diverged, JUDGE_DIVERGED,
         "the Lua runtimes split on {} judged case(s) — \
-         the first runtime divergence is the flag that divides \
+         an uncatalogued runtime divergence is the flag that divides \
          Preset::Lua54 from Preset::Luajit; name it in presets.rs",
         census.judged_diverged
     );
@@ -1206,6 +1242,65 @@ fn verify_divergence(
     }
 }
 
+/// A catalogued runtime split: both runtimes must still run the case
+/// clean, must still disagree with each other, and alm's default
+/// surface must still side with lua5.4 and with the case's own pins —
+/// the pins were re-authored to the lua5.4 side when the split was
+/// catalogued, so a moved pin here is a moved pin, not a moved law.
+/// Four named failures, never a silent skip: a refusal, a closed
+/// split, an alm lane that left lua5.4's side, and pins that left alm.
+fn verify_split(name: &str, law: Law, expect: &[String], alm: &Path, failures: &mut Vec<String>) {
+    let path = cases_dir().join(name);
+    let a = lua_lane("lua5.4", &path);
+    let b = lua_lane("luajit", &path);
+    let (lua54, luajit) = match (&a.out, &b.out) {
+        (Some(lua54), Some(luajit)) => (lua54, luajit),
+        _ => {
+            let why = if a.refused() { &a.why } else { &b.why };
+            failures.push(format!(
+                "[outside] {name} — a catalogued split is now refused by real Lua: \
+                 {why} — move it to LUA_OUTSIDE or re-classify the entry"
+            ));
+            return;
+        }
+    };
+    if lua54 == luajit {
+        failures.push(format!(
+            "[closed] {name} — the runtimes now agree (law was: {}) — \
+             retire the LUA_SPLITS entry; the case passes the judge now",
+            law.reason()
+        ));
+        return;
+    }
+    // The split's law: alm's default surface sides with lua5.4. The
+    // lane must still run, and what it prints must be lua5.4's bytes.
+    let alm_out = match alm_lane(alm, &path, &[]) {
+        Ok(out) if out == *lua54 => out,
+        Ok(out) => {
+            failures.push(format!(
+                "[split] {name} — alm's default surface no longer equals lua5.4: {} — \
+                 the IntRender law moved; re-read which runtime alm follows",
+                first_diff(lua54, &out).unwrap_or_else(|| "?(same length)".to_string())
+            ));
+            return;
+        }
+        Err(why) => {
+            failures.push(format!(
+                "[split] {name} — alm's default surface no longer equals lua5.4: \
+                 the alm lane refused: {why} — the IntRender law moved"
+            ));
+            return;
+        }
+    };
+    if alm_out != expect {
+        failures.push(format!(
+            "[mismatch] {name} — alm still equals lua5.4 but the case's pins moved: {} — \
+             re-author the EXPECT pin to lua5.4's side",
+            first_diff(expect, &alm_out).unwrap_or_else(|| "?(same length)".to_string())
+        ));
+    }
+}
+
 /// The frozen tables' own hygiene: sorted, unique, disjoint — a
 /// catalog is a record, and a record with duplicates or disorder is
 /// not one.
@@ -1225,12 +1320,17 @@ fn catalogs_are_sorted_unique_and_disjoint() {
     }
     let divergences: Vec<&str> = LUA_DIVERGENCES.iter().map(|(n, ..)| *n).collect();
     let outside: Vec<&str> = LUA_OUTSIDE.iter().map(|(n, _)| *n).collect();
+    let splits: Vec<&str> = LUA_SPLITS.iter().map(|(n, _)| *n).collect();
     sorted_unique(&divergences, "LUA_DIVERGENCES");
     sorted_unique(&outside, "LUA_OUTSIDE");
+    sorted_unique(&splits, "LUA_SPLITS");
     for divergence in &divergences {
         assert!(
-            !outside.contains(divergence),
-            "{divergence} sits in both catalogs"
+            !outside.contains(divergence) && !splits.contains(divergence),
+            "{divergence} sits in two catalogs"
         );
+    }
+    for split in &splits {
+        assert!(!outside.contains(split), "{split} sits in two catalogs");
     }
 }
