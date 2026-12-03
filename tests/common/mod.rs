@@ -543,7 +543,7 @@ pub fn facts_with_diagnostics(source: &str) -> (Vec<Stmt>, ShapeFacts) {
         .expect("pin thread panicked")
 }
 
-/// The lease helper. A known legacy defect is never
+/// The lease helper. A known defect is never
 /// a passing pin of the buggy behaviour: `body` asserts the *correct*
 /// behaviour and is expected to fail. A pass fails the run and names
 /// the lease (`known_lease/<name>`, a namespace of its own) — a
@@ -589,8 +589,8 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
     "len_store_value_border",
 ];
 
-/// The census's symbols plus the eight instruction families no lock
-/// witnesses. A clean lock's calls must all be in this set; the
+/// The census's symbols plus the six entries no lock witnesses. A
+/// clean lock's calls must all be in this set; the
 /// lenient reader is the stale-lock witness's exception.
 const SKELETON_SYMBOLS: &[&str] = &[
     "alm_any_eq",
@@ -1273,7 +1273,7 @@ struct IrFacts {
 }
 
 /// The register an instruction defines, if any — exhaustive over all
-/// 51 variants. `collect_facts` uses it for the SSA check.
+/// 52 variants. `collect_facts` uses it for the SSA check.
 fn def_reg(instr: &Instruction) -> Option<RegId> {
     match instr.view() {
         Instr::LoadInt { target, .. } => Some(target.id),
