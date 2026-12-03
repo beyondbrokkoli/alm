@@ -1,6 +1,5 @@
-//! The arithmetic, comparison and phi emitters — mirror `backend.rs`
-//! lines 1368–1504 and 1776–2006 @ 87aca4c, verbatim (`L8_DESIGN.md`
-//! §3). Every payload type they match is identical in both trees.
+//! The arithmetic, comparison and phi emitters. Every payload type
+//! they match comes from `crate::ir`.
 
 use crate::backend::decls::{SymId, Used};
 use crate::ir::{BlockId, Bool, CmpRegs, NumRegs, NumRegsRhs, Reg, Repr, UnaryNum};

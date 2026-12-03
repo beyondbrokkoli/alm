@@ -1,17 +1,16 @@
-//! The IR golden leg (7.3): every corpus case the oracle compiled —
-//! the 320 locked cases, the same enumeration `lower_skeleton.rs` uses
-//! — lowered with the case's own flags, rendered, and compared against
-//! `tests/goldens/ir/<name>.ir`. `ALM_BLESS=1` writes the missing or
-//! moved files (the birth, and only the birth); a red run names every
-//! differing file, and a re-bless is never the answer (law 9).
+//! The IR goldens: the 321 locked cases, the same enumeration
+//! `lower_skeleton.rs` uses — lowered with the case's own flags,
+//! rendered, and compared against `tests/goldens/ir/<name>.ir`.
+//! `ALM_BLESS=1` writes the missing or moved files (the one-time
+//! blessing is the only write); a red run names every differing file,
+//! and a re-bless is never the answer (law 9).
 //!
-//! The renderer↔skeleton cross-check rides the same loop (chartered at
-//! 7.2's close, before the birth): render each program, project it with
-//! `ir_skeleton`, and compare the counts the dump yields under the four
-//! laws — family-aware, never line-1:1. It needs no oracle and no
-//! lock, and runs every time the goldens do.
+//! The renderer↔skeleton cross-check rides the same loop: render each
+//! program, project it with `ir_skeleton`, and compare the counts the
+//! dump yields under the four laws — family-aware, never line-1:1. It
+//! needs no oracle and no lock, and runs every time the goldens do.
 //!
-//! The four laws (`L7_BRIEF_7.3.md` §2):
+//! The four laws:
 //! 1. the entry prologue is a backend fact, never a dump row —
 //!    `sk.brs` is the dump's `br`/`jump` rows + 1 + one per
 //!    `table-set-fast` row (its `cont bN` clause is the terminator,
@@ -55,7 +54,7 @@ fn lock_names() -> Vec<String> {
         })
         .collect();
     names.sort();
-    // [unhook 14.2] The orphan rejoined — its case lives in alm's
+    // The orphan rejoined — its case lives in alm's
     // corpus, so every lock rides the golden walk.
     names
 }
@@ -95,7 +94,7 @@ fn every_locked_cases_dump_is_frozen_and_cross_checked() {
         };
         let dump = program.render();
 
-        // The cross-check: the renderer and the 311-lock-proven
+        // The cross-check: the renderer and the 312-lock-proven
         // projection read the same `IrProgram`; a disagreement names
         // the family and is a renderer bug by default.
         let sk = ir_skeleton(&program);

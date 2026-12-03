@@ -1,19 +1,13 @@
-//! The table cell emitters — mirror `backend.rs` @ 87aca4c: `emit_move`
-//! (1118–1128), the cell dispatch (1131–1366), the get, set and fast-set
-//! emitters with `checked_store` (1506–1774), and the fast-store tail
-//! test (2059–2099). Mirror's `TableDecls` (1506–1517) is the used-set
-//! since 8.2: a seam here `need`s its symbol by id (`decls.rs`).
-//! (`L8_DESIGN.md` §3.)
+//! The table cell emitters: `emit_move`, the cell dispatch, and the
+//! get, set and fast-set emitters with `checked_store`. A seam here
+//! `need`s its symbol by id (`decls.rs`); the declare sections derive
+//! from that used-set.
 //!
-//! The port's one structural delta lives here. Mirror's fourteen
-//! `CellSet`/`CellSetFast` arms are 194 lines of identical forwarding,
-//! each differing only in the generic repr and in a `row_symbol` bool;
-//! alm's one store (law 3) carries the face on the value, so the
-//! dispatch is one match on `value.reg`, and the ownership proof reads
-//! `attrs.face == Some(StoreFace::Row)`. A `Str` face is new here (it
-//! became a `Ptr` before the mint in mirror) and emits the same text:
-//! `ptr` storage, 8 bytes, unpacked, not a register face. The generic
-//! emitters are verbatim.
+//! The dispatch is one match on `value.reg`: the one store carries the
+//! face on the value, and the ownership proof reads
+//! `attrs.face == Some(StoreFace::Row)`. A `Str` face emits the same
+//! text a `Ptr` does — `ptr` storage, 8 bytes, unpacked, not a
+//! register face.
 use crate::abi::ALM_TABLE_MODE_OFFSET;
 use crate::backend::decls::{SymId, Used};
 use crate::ir::{
@@ -33,8 +27,7 @@ pub(super) fn emit_move(m: &MoveRegs, code: &mut String) {
         MoveRegs::Any { target, source } => Repr::emit_move(target, source, code),
     }
 }
-/// Mirror's `emit_cell_get` (backend.rs:1131–1170), verbatim: six
-/// variants, one generic emitter.
+/// Six variants, one generic emitter.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_cell_get(
     g: &CellGet,
@@ -77,8 +70,8 @@ pub(super) fn emit_cell_get(
     }
 }
 
-/// Mirror's `emit_cell_set` (backend.rs:1319–1366), its seven arms in
-/// one: the face rides `value.reg`, the ownership proof rides `attrs`.
+/// The store's seven arms in one: the face rides `value.reg`, the
+/// ownership proof rides `attrs`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_cell_set(
     table: &Reg<Ptr>,
@@ -112,8 +105,8 @@ pub(super) fn emit_cell_set(
     }
 }
 
-/// Mirror's `emit_cell_set_fast` (backend.rs:1173–1316), its seven arms
-/// in one, on the same law as `emit_cell_set`.
+/// The fast store's seven arms in one, on the same law as
+/// `emit_cell_set`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_cell_set_fast(
     table: &Reg<Ptr>,

@@ -1,8 +1,7 @@
-//! The diagnostic-formatter and crossing-face pins, ported from
-//! mirror's `property_tests`: one formatter renders every stage's
-//! refusal (the prefix is derived from the site stamp alone), and the
-//! two `alm_exec`-crossing faces refuse under a shared library in
-//! either refusal order the M4 gate allows.
+//! The diagnostic-formatter and crossing-face pins: one formatter
+//! renders every stage's refusal (the prefix is derived from the site
+//! stamp alone), and the two `alm_exec`-crossing faces refuse under a
+//! shared library in either refusal order the gate allows.
 
 mod common;
 
@@ -12,7 +11,7 @@ use alm::source::SourceFile;
 use alm::surface::Surface;
 use std::path::Path;
 
-/// Mirror's property compile: the whole pipeline with walk pins armed,
+/// The property compile: the whole pipeline with walk pins armed,
 /// the diagnostics carried whole so the pins can render each one.
 fn compile(source: &str) -> Result<String, (Stage, Vec<Diagnostic>)> {
     let src = SourceFile::new("property.lua", source.to_string());
@@ -31,7 +30,7 @@ fn diags_text(diags: &[Diagnostic]) -> String {
         .join("; ")
 }
 
-/// Mirror's `h11_one_formatter_shipped_path_pin`: the shipped faces —
+/// `h11_one_formatter_shipped_path_pin`: the shipped faces —
 /// one formatter, every stage, exact renderings.
 #[test]
 fn h11_one_formatter_shipped_path_pin() {
@@ -106,7 +105,7 @@ fn h11_one_formatter_shipped_path_pin() {
     }
 }
 
-/// Mirror's `h11_site_derives_the_prefix_pin`: the prefix is derived
+/// `h11_site_derives_the_prefix_pin`: the prefix is derived
 /// from the site stamp alone — one text, two sites, only the prefix
 /// differs, and the site field rides the diagnostic.
 #[test]
@@ -152,9 +151,9 @@ fn h11_site_derives_the_prefix_pin() {
     assert_eq!(far.1[0].site, Some(5));
 }
 
-/// Mirror's `w3a_crossing_faces_reject_on_both_drive_and_spawn`: the
+/// `w3a_crossing_faces_reject_on_both_drive_and_spawn`: the
 /// two `alm_exec`-crossing faces refuse under a shared library in
-/// either refusal order the M4 gate allows — the crossing law at
+/// either refusal order the gate allows — the crossing law at
 /// analysis, or the ffi.load gate (whose text names `--exe-only`).
 #[test]
 fn w3a_crossing_faces_reject_on_both_drive_and_spawn() {
@@ -190,11 +189,11 @@ fn w3a_crossing_faces_reject_on_both_drive_and_spawn() {
              cells only",
         ),
     ] {
-        // Under .so opts the face rejects one of two ways (M4 order):
-        // the analyzer runs before the load gate, so the crossing law
-        // may fire first at Stage::Analyze; otherwise the ffi.load in
-        // the face trips the gate at Stage::Ffi. Either law rejecting
-        // is the face refusing to cross under .so.
+        // Under .so opts the face rejects one of two ways (either gate
+        // order): the analyzer runs before the load gate, so the
+        // crossing law may fire first at Stage::Analyze; otherwise the
+        // ffi.load in the face trips the gate at Stage::Ffi. Either
+        // law rejecting is the face refusing to cross under .so.
         match compile(source) {
             Err((Stage::Ffi, diags)) => {
                 assert!(

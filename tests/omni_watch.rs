@@ -1,8 +1,7 @@
-//! L6b's leg (`L6_BRIEF_6.4.md` §2): the omni watcher's observer law
-//! (`L6_DESIGN.md` law 7), subprocess against subprocess over the
-//! corpus of record.
+//! The omni watcher's observer law, subprocess against subprocess over
+//! the corpus of record.
 //!
-//! In-process legs cannot test the watcher: `enabled()` is a
+//! In-process tests cannot test the watcher: `enabled()` is a
 //! process-wide `OnceLock`, read once. So every run here is a child
 //! process — alm's **release** binary (`ALM_BIN`, else
 //! `target/release/alm`; `cargo test` does not rebuild it), each from
@@ -29,14 +28,10 @@
 //!    never exits 101 (a hard trip's panic under STRICT) or on a
 //!    signal.
 //! 3. **No hard trip, per file** — orphan-burial 0, chain-freeze 0.
-//! 4. **The census, pre-registered** — the corpus totals are alm's
+//! 4. **The frozen census** — the corpus totals are alm's
 //!    own: 0 / 3 / 0 (the three root-drags all in the canary) and the
-//!    events total below. ROOT-DRAG is soft and chartered: it is
-//!    asserted at its registered count, never zero. [unhook 14.3] The
-//!    oracle census/events comparison (the former laws 4–5) retired
-//!    with the oracle target — 14.2's last run of them compared alm
-//!    against itself (`oracle_bin`'s derivation followed the corpus
-//!    home), which is the tautology this split deletes.
+//!    events total below. ROOT-DRAG is soft and expected: it is
+//!    asserted at its frozen count, never zero.
 //!
 //! `--dump-shape` exits 1 on a refusal by design — 124 corpus files —
 //! so the law asserts "status unchanged across configurations", never
@@ -56,10 +51,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// the file the liveness assertion reads.
 const CANARY: &str = "fn_defcollection_order.lua";
 
-/// alm's census over the corpus of record (`L6_BRIEF_6.4.md` §2):
-/// measured equal to the frozen oracle's before the oracle target
-/// retired (14.3) — the equality was the port's receipt, the numbers
-/// are alm's own law now.
+/// alm's census over the corpus of record: the frozen totals are
+/// alm's own law.
 const ALM_EVENTS: u64 = 12_214;
 const ALM_DRAGS: u64 = 3;
 
@@ -196,8 +189,8 @@ fn watcher_env(mut cmd: Command, omni: Option<&str>, strict: bool) -> Command {
     cmd
 }
 
-/// One child process from its own scratch directory (`L6_HARNESS.md`
-/// §2), removed once it has been read.
+/// One child process from its own scratch directory, removed once it
+/// has been read.
 fn spawn(bin: &Path, args: &[String], omni: Option<&str>, strict: bool) -> Run {
     let scratch = std::env::temp_dir().join(format!(
         "alm_l6_omni_scratch_{}_{}",
@@ -245,7 +238,7 @@ impl Case {
     /// alm's words: the surface flags and the link mode (the ffi gate
     /// reads `--exe` / `--lib`). A header's `--module-root=` is
     /// relative to the corpus's own tree, so it is skipped for alm and
-    /// the leg passes the absolute root. The `--len=` flags never ride
+    /// the runner passes the absolute root. The `--len=` flags never ride
     /// here — the watcher observes the default surface of every case.
     fn alm_args(&self) -> Vec<String> {
         let mut args: Vec<String> = self
@@ -332,10 +325,9 @@ fn omni_watcher_observes_without_touching() {
         "corpus pool shrank: {} — alm's corpus of record is 450",
         files.len()
     );
-    // [unhook 14.3] The beyond-oracle-surface skip retired with the
-    // oracle comparison: alm's watcher runs observe the default
-    // surface of every case (alm_args never passes --len), so the
-    // len-flagged files ride the alm-only laws like the rest.
+    // alm's watcher runs observe the default surface of every case
+    // (alm_args never passes --len), so the len-flagged files ride the
+    // same laws as the rest.
     let canary_path = root.join(CANARY);
     assert!(
         canary_path.is_file(),
@@ -354,8 +346,8 @@ fn omni_watcher_observes_without_touching() {
         live.status
     );
 
-    // 2–5, per file. Each assertion keeps its own list, and the lists
-    // are checked in the brief's order.
+    // Assertions 2–4, per file. Each keeps its own list, checked in
+    // the order the module doc states.
     let mut law_broke = Vec::new();
     let mut hard_trips = Vec::new();
     let mut alm_trips = Report::ZERO;

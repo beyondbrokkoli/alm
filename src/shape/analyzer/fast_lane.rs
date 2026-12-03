@@ -150,7 +150,7 @@ struct LaneSink<'a> {
     index_base: i64,
     /// The claim groups: one per (loop, base). A group's first sighting
     /// of a KeyShape rides the lane; a later sighting of the same shape
-    /// is a same-slot repeat (the P21 law) and declines, while a
+    /// is a same-slot repeat and declines, while a
     /// distinct shape collapses the group. With more than one key shape
     /// on the same (loop, base), the store windows overlap across trips:
     /// at trip i the guard store writes slot i and the offset store
@@ -208,8 +208,8 @@ impl Analyzer {
     /// that every conversion loop's reserve plan is final: store
     /// eligibility depends on inner loops' plans too, so it cannot ride
     /// the walk itself. This is the one mint of `fast_stores` —
-    /// presence in the map is the whole lane decision (the P4 facts
-    /// half; the lowerer's `choose_store_lane` consumption is L7's).
+    /// presence in the map is the whole lane decision, consumed by
+    /// the lowerer's `choose_store_lane`.
     pub(super) fn mint_fast_lane(&mut self, stmts: &[Stmt]) {
         let sets: BTreeMap<NodeId, PlanSets> = self
             .layout
@@ -238,7 +238,7 @@ impl Analyzer {
             completed: Vec::new(),
             late_assigned: BTreeSet::new(),
             // [index-base] the one seam the scan reads the surface's
-            // law at (the P5 boundary: the facts stay base-free).
+            // law at; the facts stay base-free.
             index_base: self.surface.index_base(),
             break_loops: BTreeSet::new(),
             other_writes: BTreeSet::new(),
@@ -358,7 +358,7 @@ impl LaneSink<'_> {
     }
 
     /// Book one sighting into its (loop, base) group. The poisoned
-    /// group declines. A same-shape repeat is the P21 law: the first
+    /// group declines. The same-shape-repeat law: the first
     /// sighting of a slot keeps the claim (its slot is fresh), the
     /// repeats ride the checked face. A distinct new shape collapses
     /// the group even when no earlier sighting minted: a mintless

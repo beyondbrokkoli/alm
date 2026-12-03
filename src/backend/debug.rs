@@ -1,9 +1,7 @@
-//! The debug metadata half of the backend — mirror `backend.rs`
-//! lines 35–212 @ 87aca4c, verbatim: `llvm_bytes`, the fixed DI ids,
-//! `DebugMeta`, `dbg_ty`, `attach_dbg`, `flush_binds`. (`L8_DESIGN.md`
-//! §3 — the port map.)
+//! The debug metadata half of the backend: `llvm_bytes`, the fixed DI
+//! ids, `DebugMeta`, `dbg_ty`, `attach_dbg`, `flush_binds`.
 //!
-//! Every format string is copied continuation for continuation: a
+//! Every format string is spelled continuation for continuation: a
 //! `\` continuation strips the next line's leading spaces, and
 //! `attach_dbg` decorates only lines that start with two spaces.
 

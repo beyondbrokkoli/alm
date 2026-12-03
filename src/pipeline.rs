@@ -1,13 +1,11 @@
 //! The front leg of the pipeline: source → tokens → (desugared) AST →
 //! require splice → shape walk.
 //!
-//! mirror's pipeline.rs @ 87aca4c holds the whole compiler flow in one
-//! `compile`; alm grows stage by stage, so this file is that function's
-//! front half plus the L3 stages (the Modules splice and the walk-only
-//! Analyze) and the L7 lowerer; the L8 backend is one call past it,
-//! `backend_stage`. Nothing is stubbed. No
-//! `PipelineOpts` struct ever ports (audit P3): the surface rides
-//! `&Surface`, the module root is a plain parameter.
+//! The whole compiler flow runs stage by stage: this file is the front
+//! half (the Modules splice and the walk-only Analyze) plus the
+//! lowerer; the backend is one call past it, `backend_stage`. Nothing
+//! is stubbed. No options struct is threaded through the stages: the
+//! surface rides `&Surface`, the module root is a plain parameter.
 
 use crate::analysis;
 use crate::ast::Stmt;
@@ -32,12 +30,11 @@ impl FrontOutput {
     }
 }
 
-/// The refusal tier a compile stopped at. Names are mirror's exact
-/// strings — the walk-pin pins assert the Analyze stage's name
-/// verbatim, and the (future) parity lanes classify by it. (mirror
-/// gates `Panicked`/`name` behind cfg(test) because its harness lives
-/// in the binary crate; alm's legs are integration tests, so the
-/// variant is plain — the compiler itself never mints it.)
+/// The refusal tier a compile stopped at. Names are exact strings —
+/// the walk-pin tests assert the Analyze stage's name verbatim, and
+/// stage classification keys off them. `Stage` and `name` are plain
+/// (not `cfg(test)`-gated) because this crate's test legs are
+/// integration tests; the compiler itself never mints `Panicked`.
 #[derive(Debug)]
 pub enum Stage {
     Panicked,
@@ -64,22 +61,22 @@ impl Stage {
 }
 
 /// [ffi] The acyclicity law, as link-time accounting: a .so may use
-/// the callee seam (cdef/new/sizeof — the M4 relaxation), but it may
-/// never itself load a shared object. Loading stays --exe-only; the
-/// verbs are the checker's resolved table, so the gate names the
-/// actual load, not any ffi mention. (mirror's exact wording.)
+/// the callee seam (cdef/new/sizeof — the relaxation the law allows),
+/// but it may never itself load a shared object. Loading stays
+/// --exe-only; the verbs are the checker's resolved table, so the
+/// gate names the actual load, not any ffi mention.
 const FFI_LOAD_EXE_ONLY: &str = "alm compiler error: ffi.load is --exe-only — a shared object \
                                  may not load shared objects (the callee seam: a .so exposes \
                                  alm_arg_kind/alm_exec, it never loads)";
 
 /// Lex + parse + desugar.
 ///
-/// The truncation law, mirror's exactly: a lexer refusal mints its
-/// diagnostic and the parser still runs over the truncated stream, so
-/// a refusal mid-expression yields the refusal plus a follow-on parse
+/// The truncation law: a lexer refusal mints its diagnostic and the
+/// parser still runs over the truncated stream, so a refusal
+/// mid-expression yields the refusal plus a follow-on parse
 /// diagnostic (`line N: … Lexer error: …` then `line M: Syntax Error:
-/// Expected expression`). The first parse error stops (mirror
-/// `parse_program`); a diagnostic-free parse is the L3 handoff shape.
+/// Expected expression`). The first parse error stops; a
+/// diagnostic-free parse is the clean handoff to the splice.
 pub fn front(src: &SourceFile, surface: &Surface) -> FrontOutput {
     let out = lexer::lex(src);
     let mut diagnostics = Vec::new();
@@ -97,21 +94,21 @@ pub fn front(src: &SourceFile, surface: &Surface) -> FrontOutput {
     FrontOutput { ast, diagnostics }
 }
 
-/// The L3 handoff: the spliced AST and the walk's facts travel
-/// together — the dump renders both, and the L7 lowerer will take
+/// The post-splice handoff: the spliced AST and the walk's facts
+/// travel together — the dump renders both, and the lowerer takes
 /// `(&ShapeFacts, &Surface, &[Stmt])` from here.
 pub struct Analyzed {
     pub ast: Vec<Stmt>,
     pub facts: shape::ShapeFacts,
 }
 
-/// Front → require splice → shape walk + checker (L4's pipeline
-/// extent) → the ffi gate. The walk runs with the recording gate the
-/// `walk_pins` lever arms; surface laws ride `&Surface` (the P5 cure
-/// — the facts carry no surface field), `module_root` anchors the
-/// require splice as plain pipeline configuration, and `standalone`
-/// is the link-mode flag the gate reads (`--exe`/`--lib` in main —
-/// the linking itself is L9's).
+/// Front → require splice → shape walk + checker → the ffi gate. The
+/// walk runs with the recording gate the `walk_pins` lever arms;
+/// surface laws ride `&Surface` (the facts carry no surface field),
+/// `module_root` anchors the require splice as plain pipeline
+/// configuration, and `standalone` is the link-mode flag the gate
+/// reads (`--exe`/`--lib` in main — the linking itself lives in the
+/// driver).
 pub fn analyze_stage(
     src: &SourceFile,
     surface: &Surface,
@@ -123,9 +120,9 @@ pub fn analyze_stage(
     if !front.is_ok() {
         return Err((Stage::Front, front.diagnostics));
     }
-    // (mirror decision 8, kept: the splice runs ahead of the ffi gate
-    // — inlining is compile-time and pure, and the amalgamated unit
-    // carries ffi only if the source does.)
+    // The splice runs ahead of the ffi gate: inlining is compile-time
+    // and pure, and the amalgamated unit carries ffi only if the
+    // source does.
     let ast = require::expand(front.ast, surface, module_root).map_err(|d| (Stage::Modules, d))?;
     let ctx = analysis::build_context(&ast);
     let facts = shape::analyze(&ctx, walk_pins, surface);
@@ -133,8 +130,8 @@ pub fn analyze_stage(
         return Err((Stage::Analyze, facts.diagnostics));
     }
     // The acyclicity law, as link-time accounting: a .so may use the
-    // callee seam (cdef/new/sizeof — the M4 relaxation), but it may
-    // never itself load a shared object.
+    // callee seam (cdef/new/sizeof — the relaxation the law allows),
+    // but it may never itself load a shared object.
     if !standalone
         && facts
             .ffi_verbs
@@ -147,12 +144,12 @@ pub fn analyze_stage(
 }
 
 /// [lower] The lowerer: the checked facts and the spliced AST become
-/// the IR program. Mirror's tail, verbatim in order: `IrLowerer::new`
-/// → `lower_program` → the diagnostics check → `source_file` →
+/// the IR program, in a fixed order: `IrLowerer::new` →
+/// `lower_program` → the diagnostics check → `source_file` →
 /// `EntryKind::Exe { args: references_arg(&ast) }` under
-/// `standalone`. `source_file` is the canonical path the CLI resolved
-/// (mirror `main.rs:411`) — the `!DIFile` directory is the one place a
-/// relative path would change emitted bytes.
+/// `standalone`. `source_file` is the canonical path the CLI
+/// resolved — the `!DIFile` directory is the one place a relative
+/// path would change emitted bytes.
 pub fn lower_stage(
     analyzed: &Analyzed,
     surface: &Surface,
@@ -178,8 +175,8 @@ pub fn lower_stage(
 /// The whole compile, front through the backend: the LLVM IR text a
 /// build would link. The walk runs with the recording gate armed
 /// (`walk_pins: true`), and `source_file` is canonicalized at this
-/// boundary (mirror `main.rs:411`) — the `!DIFile` directory is the
-/// one place a relative path would change emitted bytes. Refusals at
+/// boundary — the `!DIFile` directory is the one place a relative
+/// path would change emitted bytes. Refusals at
 /// any stage carry the stage's diagnostics whole.
 pub fn compile_to_llvm(
     src: &SourceFile,
@@ -197,10 +194,9 @@ pub fn compile_to_llvm(
     backend_stage(&program).map_err(|(_, diags)| diags)
 }
 
-/// [abi] The backend — mirror `pipeline.rs:164`, the call that crosses
-/// the cut: the IR program becomes LLVM IR text. The emitter's only
-/// refusals are mirror's three (`Diagnostic::ty`, `M:backend.rs:796–806`),
-/// and they stop here, at `Stage::Backend`.
+/// [abi] The backend boundary call: the IR program becomes LLVM IR
+/// text. The emitter's only refusals are the three `Diagnostic::ty`
+/// diagnostics, and they stop here, at `Stage::Backend`.
 pub fn backend_stage(program: &ir::IrProgram) -> Result<String, (Stage, Vec<Diagnostic>)> {
     crate::backend::generate_llvm_ir(program).map_err(|d| (Stage::Backend, d))
 }
@@ -231,7 +227,7 @@ mod tests {
 
     #[test]
     fn a_lexer_refusal_still_parses_the_truncated_stream() {
-        // The truncation law on mirror's nul_string specimen: the NUL
+        // The truncation law on the NUL-literal specimen: the NUL
         // refusal fires AND the parser adds its follow-on diagnostic on
         // the truncated stream. Two diagnostics, in that order.
         let src = SourceFile::new("nul.lua", "local s = \"before\0after\"\nprint(s)\n");

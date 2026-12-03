@@ -1,14 +1,13 @@
-//! The mutation sweep (L3's port of mirror's
-//! `corpus_mutations_never_desync_the_walks`): deterministic line
-//! mutations of every corpus case that compiles; a mutant may be
-//! accepted or refused at any stage, but the compiler never crashes.
-//! (The L7 receipt spent at 7.3: a checker-accepted mutant must also
-//! survive the lowerer — never `Panicked`, never dead at `Lower`; the
-//! 8.1 arm: it emits too — never `Panicked`, and dead at `Backend`
-//! only through one of mirror's three print refusals.)
+//! The mutation sweep (`corpus_mutations_never_desync_the_walks`):
+//! deterministic line mutations of every corpus case that compiles; a
+//! mutant may be accepted or refused at any stage, but the compiler
+//! never crashes. A checker-accepted mutant must also survive the
+//! lowerer — never `Panicked`, never dead at `Lower` — and it emits
+//! too: never `Panicked`, and dead at `Backend` only through one of
+//! the three print refusals.
 //!
-//! The 2,925-mutant floor is the pre-registered census (`L7_HARNESS.md`
-//! §1); the runtime-owned classification is unchanged.
+//! The 2,925-mutant floor is the frozen census; the runtime-owned
+//! classification is unchanged.
 
 mod common;
 
@@ -16,9 +15,9 @@ use alm::diag::Diagnostic;
 use common::{Rng, analyze_with_lever, cases_dir, collect_lua_files, fnv1a, lowered};
 
 /// The emitter's whole refusal vocabulary, minted and rendered the way
-/// the compiler mints and renders it (mirror `backend.rs:796–806`). The
-/// checker refuses each shape first, so a mutant reaching one of these
-/// at `Backend` is the oracle's own verdict, never a spurious death.
+/// the compiler mints and renders it. The checker refuses each shape
+/// first, so a mutant reaching one of these at `Backend` is the
+/// emitter's own verdict, never a spurious death.
 fn backend_refusals() -> [String; 3] {
     [
         Diagnostic::ty("tables cannot be printed").render(),
@@ -97,17 +96,17 @@ fn corpus_mutations_never_desync_the_walks() {
                 match analyze_with_lever(name.clone(), mutant.clone(), true) {
                     Ok(_) => {
                         walk_accepted += 1;
-                        // The 7.3 arm: an accepted mutant lowers. A
-                        // panic is the old failure; a lowerer refusal
-                        // is a spurious diagnostic the skeleton could
-                        // not see — a port bug either way.
+                        // An accepted mutant lowers. A panic fails
+                        // the run; a lowerer refusal is a spurious
+                        // diagnostic the skeleton could not see — a
+                        // bug either way.
                         match lowered(name.clone(), mutant.clone(), true) {
                             Ok(program) => {
-                                // The 8.1 arm: an accepted mutant emits.
-                                // The emitter's only refusals are
-                                // mirror's three print refusals; one of
-                                // those at `Backend` is the oracle's own
-                                // verdict, anything else is a port bug. A
+                                // An accepted mutant emits. The
+                                // emitter's only refusals are the
+                                // three print refusals; one of those
+                                // at `Backend` is a legitimate
+                                // verdict, anything else is a bug. A
                                 // panic escapes and fails the run.
                                 if let Err((stage, diags)) = alm::pipeline::backend_stage(&program)
                                 {

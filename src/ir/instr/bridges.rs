@@ -1,4 +1,4 @@
-//! The bridges — the only mint (law 4, `L7_DESIGN.md` §4). Every
+//! The bridges — the only mint. Every
 //! `Instruction` a program holds is built here, one function per
 //! instruction family; the lowerer emits what a bridge returns and
 //! writes no instruction of its own. A new instruction family is a new
@@ -11,7 +11,7 @@
 //!   `TypedReg` carries the store's element. A payload built outside
 //!   `ir` is inert — no bridge takes one — so it can never become an
 //!   instruction.
-//! - **The byte and the face are decided here** (laws 3 and 6):
+//! - **The byte and the face are decided here**:
 //!   `table_new` assembles the flags byte from `NewFlags`, and the
 //!   store takes the `StoreAttrs` the mint computed
 //!   (`StoreAttrs::of`) so the refuse path trusts the attribute.
@@ -19,7 +19,7 @@
 //!   its back edge (`phi_push`). It appends an argument to a phi and
 //!   changes nothing else; there is no view that writes.
 //!
-//! Mint order (law 2) is the caller's: a bridge allocates nothing,
+//! Mint order is the caller's: a bridge allocates nothing,
 //! numbers nothing and emits nothing. It returns one instruction for
 //! the `emit` chokepoint to record.
 use super::{Instr, Instruction};
@@ -298,11 +298,11 @@ pub fn phi_push(instr: &mut Instruction, target: RegId, block: BlockId, reg: Any
 
 // —— Tables ———————————————————————————————————————————————————————————————
 
-/// A table's birth. The flags byte is assembled here and nowhere else
-/// (law 6): bit 7 is `contains_tables`, bit 0 is `sparse`. Bits 1–3
+/// A table's birth. The flags byte is assembled here and nowhere else:
+/// bit 7 is `contains_tables`, bit 0 is `sparse`. Bits 1–3
 /// — the elem kind — are not the IR's to set: the backend ORs them in
-/// from `elem`, and `alm_tbl_new` reads the whole byte once
-/// (`M:rt.rs:255–258`). The census's seen bytes do not move.
+/// from `elem`, and `alm_tbl_new` reads the whole byte once. The
+/// census's seen bytes do not move.
 pub fn table_new(target: Reg<Ptr>, elem: Ty, flags: NewFlags) -> Instruction {
     // [len-run] The policy rides the flags byte's free lane (bits 4-6);
     // under `LenPolicy::Reserve` the byte is untouched, so every
@@ -331,7 +331,7 @@ pub fn table_get<E: CellRepr>(target: Reg<E>, table: Reg<Ptr>, key: TableKey) ->
     Instruction(Instr::TableGet(E::get(target, table, key)))
 }
 
-/// The one store, checked lane (law 3). `attrs` is the mint's own
+/// The one store, checked lane. `attrs` is the mint's own
 /// decision — `StoreAttrs::of` over the value: the refuse path trusts
 /// the attribute, never the destination's header bit.
 pub fn table_set(

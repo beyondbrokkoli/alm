@@ -1,11 +1,9 @@
-//! The fast-lane corpus sweep (L5's port of mirror's
-//! `fast_lane_facts_hold_over_the_corpus`): over the whole corpus,
-//! every fast store's loop carries a reserve plan, and the lane facts
-//! are a pure function of the source (two analyses of one file
-//! project the same lane shape). mirror's leg drives the parser +
-//! analyzer directly at base 0 — no splice, no FLAGS — and this port
-//! keeps that law (the walk-pins lever is on, mirror's `analyze_with`
-//! default).
+//! The fast-lane corpus sweep (`fast_lane_facts_hold_over_the_corpus`):
+//! over the whole corpus, every fast store's loop carries a reserve
+//! plan, and the lane facts are a pure function of the source (two
+//! analyses of one file project the same lane shape). The sweep drives
+//! the parser + analyzer directly at base 0 — no splice, no FLAGS —
+//! with the walk-pins lever on.
 
 mod common;
 

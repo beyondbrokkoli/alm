@@ -1,8 +1,7 @@
 /// [surface] The resolved surface: one struct, private fields, built
-/// only via `Flag::apply`, passed by reference, read at named seams
-/// (REBASE_PLAN.md §1: surface is data). L2 carries two fields; every
-/// later toggle adds a field here and nowhere else — mirror's
-/// `PipelineOpts`/`RequireOpts`/builder fan-out (audit P3) has no port.
+/// only via `Flag::apply`, passed by reference, read at named seams —
+/// the surface is data. Every toggle adds a field here and nowhere
+/// else; no options-struct fan-out exists alongside it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Surface {
     pub(crate) index_base: i64,
@@ -56,9 +55,9 @@ pub enum Flag {
 }
 
 impl Flag {
-    /// Parses one `--flag=value` word. Refusals carry mirror's exact
-    /// wording (mirror main.rs @ 87aca4c) — the surface is a declared
-    /// toggle, not a number, and the error says so.
+    /// Parses one `--flag=value` word. Refusals have pinned wording:
+    /// the surface is a declared toggle, not a number, and the error
+    /// says so.
     pub fn parse(word: &str) -> Result<Flag, String> {
         if let Some(raw) = word.strip_prefix("--index-base=") {
             match raw.parse::<i64>() {
@@ -131,7 +130,7 @@ mod tests {
         let s = surface_of(&["--index-base=1", "--for-limit=inclusive"]);
         assert_eq!(s.index_base(), 1);
         assert!(s.for_limit_inclusive());
-        // Last write wins, as in mirror's plain assignment loop.
+        // Last write wins, as in `Surface`'s plain assignment loop.
         let s = surface_of(&["--index-base=1", "--index-base=0"]);
         assert_eq!(s.index_base(), 0);
     }
@@ -162,9 +161,9 @@ mod tests {
 
     #[test]
     fn unknown_flag_refusal_wording_is_mirror_exact() {
-        // (L3 receipt: the example flag switched from `--module-root=`,
-        // which L3 parses as pipeline configuration — the wording law
-        // itself is unchanged.)
+        // The example flag is not `--module-root=`: that flag parses
+        // as pipeline configuration, not an unknown surface toggle;
+        // the wording law itself is unchanged.
         assert_eq!(
             Flag::parse("--unknown-toggle=foo").unwrap_err(),
             "alm compiler error: Unknown flag '--unknown-toggle=foo'. \

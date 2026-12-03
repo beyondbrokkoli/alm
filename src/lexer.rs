@@ -3,11 +3,9 @@ use logos::Logos;
 use std::ops::Range;
 
 /// Diagnostic text for a match the lexer refused: a slice carrying an
-/// embedded NUL was a string literal the String callback rejected — spell
-/// out the law; anything else is the generic lexer error. Ported
-/// verbatim from mirror (single source, so the wording cannot drift);
-/// both front-end Err arms there routed through one function for the
-/// same reason.
+/// embedded NUL was a string literal the String callback rejected —
+/// spell out the law; anything else is the generic lexer error. One
+/// function owns the wording, so it cannot drift.
 pub fn rejected_match_text(slice: &str, off: usize) -> String {
     if slice.contains('\0') {
         format!(
@@ -132,9 +130,9 @@ pub enum Token<'a> {
     String(&'a str),
 }
 
-/// A refused match: where it happened and the exact diagnostic mirror's
-/// front end would mint for it. `text` is `rejected_match_text` output;
-/// `line` is the 1-based source line of the span start.
+/// A refused match: where it happened and the exact diagnostic text
+/// for it. `text` is `rejected_match_text` output; `line` is the
+/// 1-based source line of the span start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexError {
     pub span: Range<usize>,
@@ -143,18 +141,18 @@ pub struct LexError {
 }
 
 /// The lex of one whole file: every token accepted before the first
-/// refusal (mirror's front end stops at the first lexer error — parity),
-/// plus that refusal if there was one. Tokens carry full byte spans;
-/// L2's parser adapts to start-offsets with one map.
+/// refusal — lexing stops at the first lexer error — plus that
+/// refusal if there was one. Tokens carry full byte spans; the parser
+/// adapts to start-offsets with one map.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LexOutput<'a> {
     pub tokens: Vec<(Token<'a>, Range<usize>)>,
     pub error: Option<LexError>,
 }
 
-/// Lex a source file. One implementation of the collect loop (mirror had
-/// it inline in pipeline.rs and duplicated in require.rs); the loop body
-/// and the diagnostic mint are behavior-identical.
+/// Lex a source file. One implementation of the collect loop, shared
+/// by the pipeline's front and the splice's module parsing; the loop
+/// body and the diagnostic mint are behavior-identical.
 pub fn lex(src: &SourceFile) -> LexOutput<'_> {
     let mut tokens = Vec::new();
     let mut lexer = Token::lexer(src.text());
@@ -330,8 +328,7 @@ mod tests {
 
     #[test]
     fn dollar_refuses_and_keeps_earlier_tokens() {
-        // The pinned desugar-hygiene refusal (mirror case
-        // desugar_hygiene_dollar_rejected.lua): `$` is not in the
+        // The pinned desugar-hygiene refusal: `$` is not in the
         // grammar, so the synthetic namespace (for$limit, tuple$tN) is
         // unreachable from source. Tokens before the refusal survive.
         let src = SourceFile::new("t.lua", "local tuple$t0 = 1");
@@ -363,7 +360,7 @@ mod tests {
 
     #[test]
     fn integer_overflow_refuses_the_match() {
-        // Parity: the callback's `.parse().ok()` returning None makes
+        // The callback's `.parse().ok()` returning None makes
         // logos treat the slice as an error — big literals are lexer
         // errors, not wraps, not parser problems.
         let err = lex_err("9223372036854775808");
@@ -411,7 +408,7 @@ mod tests {
 
     #[test]
     fn strings_have_no_escape_forms() {
-        // Parity: the grammar is "[^"]*" — a backslash is an ordinary
+        // The grammar is "[^"]*" — a backslash is an ordinary
         // byte, so the second quote CLOSES the string; nothing escapes.
         lex_ok!(_src, out, r#""a\""#); // " a \ "
         assert_eq!(out.tokens.len(), 1);
@@ -425,7 +422,7 @@ mod tests {
         let out = lex(&src);
         // Tokens before the refusal survive; lexing stops there. The
         // refused span is the whole literal (byte offsets count the
-        // opening quote), matching mirror's pipeline Err arm.
+        // opening quote).
         assert_eq!(out.tokens.len(), 3); // local, s, =
         let err = out.error.expect("NUL literal refuses");
         assert_eq!(err.span, 10..24);
@@ -462,8 +459,7 @@ mod tests {
         // Longest match wins among skips too: a long comment that ends
         // mid-line loses to the line-comment rule when that would reach
         // further (to end of line). `--[[a]] 2` is 7 bytes as a long
-        // comment but 9 as a line comment — so the 2 is swallowed. This
-        // is mirror behavior (same enum, same logos), pinned here.
+        // comment but 9 as a line comment — so the 2 is swallowed.
         assert_eq!(kinds("--[[ multi\nline ]] 1 --[[a]] 2"), "Integer");
         assert_eq!(kinds("1 --[[a]]\n2"), "Integer,Integer");
         // A single-line long comment with trailing code loses the same
@@ -473,7 +469,7 @@ mod tests {
 
     #[test]
     fn unterminated_long_comment_falls_back_to_a_line_comment() {
-        // Parity: the long-comment skip needs its closing ]]; without one
+        // The long-comment skip needs its closing ]]; without one
         // it cannot match, and the line-comment skip `--[^\n]*` takes the
         // first line instead. The body then lexes as ordinary code.
         assert_eq!(kinds("--[[ never closed\n1 2"), "Integer,Integer");
@@ -513,7 +509,7 @@ mod tests {
     #[test]
     fn spans_are_byte_offsets_not_char_offsets() {
         // Multibyte content in a comment and a string: offsets count
-        // bytes, matching mirror's byte-offset spans.
+        // bytes.
         let src = SourceFile::new("t.lua", "-- é\nx = \"λ\"");
         let out = lex(&src);
         assert!(out.error.is_none());

@@ -1,8 +1,8 @@
-//! The IR register vocabulary — mirror ir.rs lines 5-245, verbatim.
+//! The IR register vocabulary.
 //!
-//! 7.4: `TypedReg` moves here from the lowerer — the store family's
-//! value operand is IR vocabulary (law 3) — and `AnyReg::at` is born
-//! with the move bridge (`instr/bridges.rs`): a move's result is its
+//! `TypedReg` lives here — the store family's value operand is IR
+//! vocabulary — and `AnyReg::at` is born with the move bridge
+//! (`instr/bridges.rs`): a move's result is its
 //! source's face at the target's id. `AnyReg::into_cell` died with the
 //! store variants it dispatched: the one store reads the register's
 //! repr (`CellTy::of_reg`), never a per-repr variant.
@@ -234,14 +234,14 @@ impl AnyReg {
 }
 
 /// A register paired with the lattice type the lowerer recorded for
-/// it — the store family's value operand (law 3, `L7_DESIGN.md` §4):
-/// the element type rides the value, not the variant. `reg` is the
-/// face the value is stored through — its repr is the cell repr the
-/// dump's `elem` clause prints; `ty` is the lattice name the store's
-/// face decision reads. The two agree by the repr law, checked at the
-/// store's mint; the dump never derives its `elem` clause from `ty`
-/// (a Row's `Tbl` inner, a Handle's `Str` vs `Closure`, are not
-/// recoverable spellings — law 8).
+/// it — the store family's value operand: the element type rides the
+/// value, not the variant. `reg` is the face the value is stored
+/// through — its repr is the cell repr the dump's `elem` clause
+/// prints; `ty` is the lattice name the store's face decision reads.
+/// The two agree by the repr law, checked at the store's mint; the
+/// dump never derives its `elem` clause from `ty` (a Row's `Tbl`
+/// inner, a Handle's `Str` vs `Closure`, are not recoverable
+/// spellings).
 #[derive(Debug, Clone)]
 pub struct TypedReg {
     pub reg: AnyReg,

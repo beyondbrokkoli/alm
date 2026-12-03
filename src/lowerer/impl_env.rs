@@ -97,7 +97,7 @@ impl<'a> IrLowerer<'a> {
                 ),
             };
             let local = self.read_var_at(&name, depth);
-            // (The Closure face-Ty law retired with §4's unification:
+            // (The Closure face-Ty split is retired:
             // the face's Ty is stamped depth-aware now — the checker's
             // var_type_at_depth and this store's read_var_at read the
             // SAME binding by construction — so a split between the
@@ -108,8 +108,8 @@ impl<'a> IrLowerer<'a> {
                 Reg::new(key),
                 crate::abi::str_key_of_bytes(name.as_bytes()),
             ));
-            // Box-is-binding: every boxed face — scalars and, since the
-            // p9 reversal, `Tbl` alike — stores THE cell pointer and
+            // Box-is-binding: every boxed face — scalars and `Tbl`
+            // alike — stores THE cell pointer and
             // registers this env as a holder for the root drain. No
             // snapshot, no mint-time alias: the cell IS the binding,
             // so a defining-scope rebind reaches every holder.

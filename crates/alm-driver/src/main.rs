@@ -2,8 +2,8 @@
 //! facade — `alm::cli::parse` resolves the invocation, `Mode::Check`
 //! compiles silently, `Mode::Dump` prints through `alm::dump::run_dump`,
 //! and `Mode::Build` compiles, writes the `.ll` sibling, links through
-//! this crate's `link` (mirror's exact clang args) and, for shared
-//! libraries, drives the boundary through `host`.
+//! this crate's `link` and, for shared libraries, drives the boundary
+//! through `host`.
 
 mod host;
 mod link;
@@ -34,9 +34,9 @@ fn run(args: &[String]) -> Result<(), String> {
         Parsed::Run(inv) => inv,
     };
     let src = SourceFile::read(&inv.source).map_err(|e| e.render())?;
-    // mirror `main.rs:411`: the canonical path at the CLI boundary, the
-    // raw argument as its fallback. The `!DIFile` directory is the one
-    // place a relative path would change emitted bytes.
+    // The canonical path at the CLI boundary, the raw argument as its
+    // fallback. The `!DIFile` directory is the one place a relative
+    // path would change emitted bytes.
     let source_file =
         std::fs::canonicalize(&inv.source).unwrap_or_else(|_| PathBuf::from(&inv.source));
     match inv.mode {
@@ -125,9 +125,9 @@ fn build(inv: &Invocation, src: &SourceFile, source_file: &Path) -> Result<(), S
     Ok(())
 }
 
-/// Mirror's `fail_build` rendering: every diagnostic on its own stderr
+/// The build-failure rendering: every diagnostic on its own stderr
 /// line. One joined string so the driver's single `eprintln!` emits
-/// the exact same bytes.
+/// the exact bytes.
 fn render_diags(diags: &[alm::diag::Diagnostic]) -> String {
     diags
         .iter()
@@ -255,7 +255,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 8.1: `--dump-llvm` prints the module — the design note's section
+    /// `--dump-llvm` prints the module — the backend's section
     /// order, the anchor, the debug metadata — names the canonical
     /// directory, and writes nothing.
     #[test]

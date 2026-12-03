@@ -102,7 +102,7 @@ pub(crate) unsafe fn mirror_census(id: i32) {
 
 /// The trace-free leak check: the atexit fallback when exec
 /// registration failed (the C side's `exit_report` is the primary). One
-/// plain stderr line, no plate, no slot — the census the leak gate
+/// plain stderr line, no trace framing — the census the leak gate
 /// reads.
 pub(crate) unsafe extern "C" fn alm_leak_check() {
     let leaked = ALLOC_COUNT.load(Ordering::Relaxed);

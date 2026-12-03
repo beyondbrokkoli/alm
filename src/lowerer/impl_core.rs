@@ -68,8 +68,8 @@ impl<'a> IrLowerer<'a> {
     /// whose only holder envs mint later. Compile state stays intact:
     /// the tail drain still serves the fall-through path with the
     /// full inventory, and each path frees its own execution exactly
-    /// once. V1 (creations are straight-line, transitively — the
-    /// leak_contract/p11/p12 receipts) keeps every register here
+    /// once. Creations are straight-line, transitively
+    /// (leak_contract/p11/p12), which keeps every register here
     /// dominating this block.
     pub(super) fn emit_return_path_drain(&mut self) {
         let envs = self.env_regs.clone();
@@ -106,7 +106,7 @@ impl<'a> IrLowerer<'a> {
     /// The inline return's crossed-cell frees. The expansion's return
     /// edge exits the body's scopes, whose pop's free_dead_scope_cells
     /// emits into the dead continuation after the return terminated
-    /// the block (the leak_contract/p4a receipt). Every cell minted in
+    /// the block (leak_contract/p4a). Every cell minted in
     /// a crossed scope whose holders have not minted yet frees on THIS
     /// edge: unheld cells, and cells whose only holder envs mint later
     /// in the body — those envs never exist on this path. A cell held
@@ -126,8 +126,8 @@ impl<'a> IrLowerer<'a> {
     /// dominates the break edge by construction: the only scopes still
     /// open on the break's compile path are the body's own, and a
     /// sibling arm's cells were popped with their scope before the
-    /// break could sit after them. V1 (creations are straight-line,
-    /// transitively) keeps no env mint inside a loop body, so the
+    /// break could sit after them. Creations are straight-line,
+    /// transitively, which keeps env mints out of loop bodies: the
     /// crossed cells are unheld at the edge — the pop's back-edge free
     /// covers every non-breaking trip, and this edge covers the trip
     /// that leaves.
@@ -493,10 +493,10 @@ impl<'a> IrLowerer<'a> {
         // ever snapshots. A loop body's declare mints per iteration
         // (the TableNew rides the body block) — exactly the judge's
         // semantics. The gate mirrors the mint's boxable faces: the
-        // concrete scalars, Any, Closure, and (since the p9 reversal)
-        // `Tbl` — a captured table's cell IS its binding, so a
-        // defining-scope rebind after a creation read reaches every
-        // surface (the judge's 2 twice). The cell mints with
+        // concrete scalars, Any, Closure, and `Tbl` — a captured
+        // table's cell IS its binding, so a defining-scope rebind
+        // after a creation read reaches every surface (the judge's 2
+        // twice). The cell mints with
         // contains_tables: its lanes hold the owned table, and the
         // cell's death walk frees it exactly once (flat tables, single
         // ownership — the Row stores own their displaced children).

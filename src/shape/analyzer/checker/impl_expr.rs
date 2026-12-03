@@ -27,7 +27,7 @@ impl Checker {
                 let mut has_str_key = false;
                 for (key, e) in entries {
                     match key {
-                        // [P8] provenance is a field: the checker reads
+                        // Provenance is a field: the checker reads
                         // the kind only — `Const { .. }` is an int key
                         // whatever its mint was.
                         CtorKey::Const { .. } => has_int_key = true,

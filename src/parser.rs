@@ -36,13 +36,12 @@ pub struct Parser<'a> {
     tokens: Tokens<'a>,
     pub diagnostics: Vec<Diagnostic>,
     depth: usize,
-    /// The one newline-table owner (Class A2): mirror kept a private
-    /// copy here; here the `SourceFile` the tokens borrowed from owns
-    /// it and the line math is the same.
+    /// The one newline-table owner: the `SourceFile` the tokens
+    /// borrowed from owns it, and the line math is the same.
     source: &'a SourceFile,
     /// [surface] Read at two named seams only: the ctor-key mint
     /// (`index_base`) and the for-desugar latch
-    /// (`for_limit_inclusive`). P3: no private copy of either fact.
+    /// (`for_limit_inclusive`). No private copy of either fact.
     surface: &'a Surface,
 }
 
@@ -878,8 +877,9 @@ impl<'a> Parser<'a> {
                         // any other string names a module of the source
                         // tree — it parses as an ordinary call and the
                         // pipeline's require splice resolves it against
-                        // --module-root (M3). `bit` is that pass's named
-                        // rejection until M5.
+                        // --module-root. `bit` is that pass's named
+                        // rejection until the checker grows Int bit
+                        // builtins.
                         other => {
                             self.expect(Token::RightParen)?;
                             return Ok(Expr::Call {
@@ -1094,7 +1094,7 @@ impl<'a> Parser<'a> {
                     *next_pos += 1;
                     // [index-base] Positional entries mint physical
                     // `0..k-1` in every base and never shift;
-                    // `positional` is provenance only (P8).
+                    // `positional` is provenance only.
                     Ok((
                         CtorKey::Const {
                             slot,

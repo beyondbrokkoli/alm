@@ -190,7 +190,7 @@ impl Checker {
 
     /// The binding at its recorded WALK depth — the face and capture
     /// view resolution for ALL depths, closing the checker/lowerer
-    /// split (Bug 4's surface): the face's type and the lowerer's
+    /// split: the face's type and the lowerer's
     /// `read_var_at` now read the same binding by construction. The
     /// frames stack mirrors the walk scopes minus the root (root
     /// decls live in `top`, not a frame), so walk depth d >= 1 reads

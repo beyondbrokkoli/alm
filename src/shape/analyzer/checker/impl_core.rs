@@ -120,8 +120,7 @@ impl Checker {
             // the checker-side twin of the walk's boundary-root scope
             // (d0). Top-level fn faces live here on the checker's own
             // statement-order timeline; the master snapshot no longer
-            // has to carry them (phase 2 closed the gap the omni
-            // layer's DROPPED receipt named).
+            // has to carry them.
             self.root_fns.insert(name.to_string(), ptr);
             omni::checker_fn_write(name, omni::FnHome::Root, ptr, "declare");
         }
@@ -367,7 +366,7 @@ impl Checker {
 
     /// The instance-id minter — the Checker's own counter, so two
     /// analyses of the same program in one process mint the same ids
-    /// (mirror's process-global atomic made them drift; within one
+    /// (a process-global counter would make them drift; within one
     /// compile the sequence is identical).
     pub(super) fn mint_instance(&mut self) -> InstanceId {
         self.instance_next += 1;

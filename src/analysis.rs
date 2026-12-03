@@ -78,7 +78,7 @@ impl Visitor for Derivation {
         }
         // An ffi.new mint is a table construction for the ownership
         // walk's purposes — it gets a site here like any ctor, so the
-        // minted buffer is an ordinary owner-binding (W4 §1.5). A
+        // minted buffer is an ordinary owner-binding. A
         // `.new` dotted call whose base is not the ffi module never
         // reaches the mint lane, and its phantom site is inert.
         if let Expr::Call { callee, .. } = expr

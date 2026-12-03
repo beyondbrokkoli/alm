@@ -1,11 +1,11 @@
-//! The token-soup leg (7.3): the mutation sweep's driver shape over
+//! The token-soup sweep: the mutation sweep's driver shape over
 //! the corpus's token streams — splice a token out, duplicate one, or
 //! swap two neighbors — then analyze, lower, and assert the same two
 //! invariants: never `Panicked`, and no checker-accepted mutant dead
 //! at `Lower`. A mutant may be refused at any stage; refusals are the
 //! classification, not failures.
 //!
-//! The floor is measured at the birth and pinned here; it is not a
+//! The floor was measured once and pinned here; it is not a
 //! re-derivation of the mutation sweep's 2,925 (different mutation
 //! space, different count). The case's header comment lines ride
 //! along so the mutant is analyzed under its own flags.

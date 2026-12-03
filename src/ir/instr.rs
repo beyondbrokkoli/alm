@@ -1,20 +1,19 @@
-//! The IR instructions — mirror ir.rs lines 1028-1240.
+//! The IR instructions.
 //!
-//! 7.4 split an instruction in two faces (law 4, `L7_DESIGN.md`
-//! §4). `Instr` is the shape — every field public, every pattern
-//! legal — and the only thing a reader matches (`Instruction::view`
-//! hands it out). `Instruction` is the program's instruction: the same
-//! shape behind a private field, so no code outside `bridges` builds
-//! one or writes into one. Rust gives an enum no private fields (a
-//! variant's fields share the enum's visibility — E0449 forbids the
-//! qualifier), which is why the seal is a newtype and not a visibility
-//! keyword; the cures' mechanism, `LOG.md` → 7.4 Discovered.
+//! An instruction has two faces. `Instr` is the shape — every field
+//! public, every pattern legal — and the only thing a reader matches
+//! (`Instruction::view` hands it out). `Instruction` is the program's
+//! instruction: the same shape behind a private field, so no code
+//! outside `bridges` builds one or writes into one. Rust gives an
+//! enum no private fields (a variant's fields share the enum's
+//! visibility — E0449 forbids the qualifier), which is why the seal
+//! is a newtype and not a visibility keyword.
 //!
-//! The store family is one store each (law 3): `TableSet { table, key,
+//! The store family is one store: `TableSet { table, key,
 //! value: TypedReg, attrs }` and its fast twin carry the element type
 //! on the value — the seven `CellSet` variants and the seven
 //! `CellSetFast` variants they replace are gone. `CellGet` keeps its
-//! six: P1 is the store family only.
+//! six: only the store family collapsed.
 use super::cell::{
     CellGet, CmpRegs, MoveRegs, NumRegs, NumRegsRhs, PackRegs, PhiRegs, StoreAttrs, TableKey,
     UnaryNum,
@@ -127,7 +126,7 @@ pub enum Instr {
         target: Reg<Ptr>,
         elem: Ty,
         /// The minted flags byte — `NewFlags` assembled it at the one
-        /// bridge, and `alm_tbl_new` reads it as is (law 6).
+        /// bridge, and `alm_tbl_new` reads it as is.
         flags: u8,
     },
     /// [len-run] The ctor's positional stamp: under the run law the
@@ -166,7 +165,7 @@ pub enum Instr {
         layout: LayoutVerdict,
         cont: BlockId,
     },
-    /// The one store, checked lane (law 3): a register, the lattice
+    /// The one store, checked lane: a register, the lattice
     /// type it stores as, and the attributes the mint decided — the
     /// ownership face among them, so the refuse path trusts the attr,
     /// never the destination's header bit.
@@ -259,8 +258,8 @@ pub enum Instr {
     },
 }
 
-/// The program's instruction: an `Instr` behind a private field (law
-/// 4 — bridges are the only mint). The field is this module's, so the
+/// The program's instruction: an `Instr` behind a private field
+/// (bridges are the only mint). The field is this module's, so the
 /// only writer is `bridges`, its child; everywhere else an
 /// `Instruction` is read through [`Instruction::view`] and never
 /// built — the FFI lane's hand-made reserve cannot compile.

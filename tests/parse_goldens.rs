@@ -1,10 +1,8 @@
-//! L2 harness leg (REBASE_PLAN.md §4, §3.3.2): parse goldens. Every
-//! corpus file the front end ACCEPTS gets a committed golden of its
-//! post-desugar AST dump (`alm --dump-ast` output, surface flags
-//! honored), freezing the parse contract: later layers (L3's require
-//! splice first) port against these, and drift shows up as a diff, not
-//! a hunch. Front-refusal files are excluded — their contract is the
-//! byte-exact parity leg in front_parity.rs.
+//! Parse goldens. Every corpus file the front end ACCEPTS gets a
+//! committed golden of its post-desugar AST dump (`alm --dump-ast`
+//! output, surface flags honored), freezing the parse contract: drift
+//! shows up as a diff, not a hunch. Front-refusal files are excluded —
+//! their contract is the byte-exact front sweep in front_parity.rs.
 //!
 //! Regen/bless: `ALM_BLESS=1 cargo test --test parse_goldens` writes
 //! missing/drifted goldens; a bare run compares.

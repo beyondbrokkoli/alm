@@ -1,9 +1,7 @@
-//! The skeleton leg (7.2) — the checkpoint's acceptance test, and the
-//! first time a mismatch can only be the port. Every lowered case's
-//! skeleton equals its lock: the 311 clean locks byte for byte, the
-//! nine len-family locks against the oracle's fresh IR (their locks
-//! are the declined lane's before-picture — `L7_HARNESS.md` §3, never
-//! compared). The orphan is reported, never compared.
+//! The skeleton test — the first place a mismatch can only be the
+//! lowerer. Every lowered case's skeleton equals its lock: the 312
+//! clean locks byte for byte, and the nine len-family locks the same
+//! way against alm's own lock store.
 
 mod common;
 
@@ -11,7 +9,7 @@ use common::{
     LEN_FAMILY_LOCKS, cases_dir, ir_skeleton, lock_skeleton, locks_dir, lowered, standalone_of,
 };
 
-/// The four `--exe` locks (`L7_HARNESS.md` §3: 4 `--exe`).
+/// The four `--exe` locks.
 const EXE_LOCKS: &[&str] = &[
     "ffi_mint_reserve_roundtrip",
     "ffi_mint_escape_by_move",
@@ -48,13 +46,12 @@ fn case_text(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
 }
 
-/// The failure's receipt: the case, the first differing line, the two
+/// The failure's report: the case, the first differing line, the two
 /// datums — never the whole skeleton. Three explicit cases: a first
 /// differing line, a line-count difference, and — lines equal — the
 /// counters and the symbols diff. The counters are minted inside the
 /// same `call`/`br`/`ret`/`phi` emitters that push the lines, so the
-/// third class is near-impossible; it is insurance, not a fix (the
-/// outside review's gap 1, adjudicated in `LAYER_NOTES.md` → L7).
+/// third class is near-impossible; it is insurance, not a fix.
 fn assert_skeleton_equal(name: &str, got: &common::Skeleton, want: &common::Skeleton) {
     if got == want {
         return;
@@ -94,7 +91,7 @@ fn assert_skeleton_equal(name: &str, got: &common::Skeleton, want: &common::Skel
     );
 }
 
-/// A locked case must lower: a refusal here is a port bug, and a
+/// A locked case must lower: a refusal here is a bug, and a
 /// `Panicked` is counted and asserted zero.
 fn lower_locked(name: &str) -> alm::ir::IrProgram {
     let text = case_text(name);
@@ -113,7 +110,7 @@ fn the_clean_locks_equal_their_lowered_skeletons() {
         .into_iter()
         .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect();
-    // [unhook 14.2] The orphan rejoined: len_reserve_default_surface's
+    // The orphan rejoined: len_reserve_default_surface's
     // case lives in alm's corpus and its lock is verified like the
     // rest — the trustworthy set is 311 + 1.
     assert_eq!(names.len(), 312, "the trustworthy set moved");
@@ -132,12 +129,11 @@ fn the_clean_locks_equal_their_lowered_skeletons() {
 #[test]
 fn the_nine_len_family_locks_equal_their_lowered_skeletons() {
     assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
-    // [unhook 14.2] The len locks graduated: alm's own lock store holds
-    // the 13.0 run-surface mints, so the law is skeleton identity
-    // against alm's lowered IR — the oracle's fresh default-surface
-    // comparison retired with the split corpora. The run surface stays
-    // oracle-free: `the_len_family_locks_are_not_the_oracles`
-    // (ir_skeleton) keeps that boundary pinned.
+    // The len locks: alm's own lock store holds the run-surface
+    // mints, so the law is skeleton identity against alm's lowered
+    // IR. The run surface stays oracle-free:
+    // `the_len_family_locks_are_not_the_oracles` (ir_skeleton) keeps
+    // that boundary pinned.
     let mut equal = 0;
     for name in LEN_FAMILY_LOCKS {
         let program = lower_locked(name);
@@ -158,12 +154,12 @@ fn exe_locks_lower_standalone() {
             "{name}: an --exe case's FLAGS must arm standalone"
         );
         let program = lower_locked(name);
-        // The `args` half, pinned thin (the outside review's gap 2,
-        // adjudicated): `references_arg` reads the identifier `arg`, and
-        // none of the four --exe cases carries it — every corpus exe is
-        // `args: false`. The `true` branch has no corpus witness and the
-        // corpus is frozen: receipt, never pin. From 7.3 the goldens
-        // freeze `takes-arg` for these four dumps anyway.
+        // The `args` half, pinned thin: `references_arg` reads the
+        // identifier `arg`, and none of the four --exe cases carries
+        // it — every corpus exe is `args: false`. The `true` branch
+        // has no corpus witness and the corpus is frozen, so it is
+        // documented here rather than pinned. The goldens freeze
+        // `takes-arg` for these four dumps anyway.
         assert!(
             matches!(program.entry, alm::ir::EntryKind::Exe { args: false }),
             "{name}: --exe arms EntryKind::Exe {{ args: false }}, got {:?}",

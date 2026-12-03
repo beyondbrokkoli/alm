@@ -1,9 +1,8 @@
-//! The exit-fate pins (L6_DESIGN.md §6): the hand-written programs of
-//! `L6_PORT_MAP.md` §7, each asserting what the organ's law says —
-//! derived from its code, never from a run — and carrying the oracle's
-//! own count for its source (L6_HARNESS.md §3). The temp-fate programs
-//! (T1–T9, 6.1), the scope-death and root-drain programs (S1–S9, 6.2),
-//! and the return and break edge programs (E1–E9, 6.3). Facts are
+//! The exit-fate pins: hand-written programs, each asserting what the
+//! organ's law says — derived from its code, never from a run — and
+//! carrying the exact count for its source. The temp-fate programs
+//! (T1–T9), the scope-death and root-drain programs (S1–S9), and the
+//! return and break edge programs (E1–E9). Facts are
 //! addressed through the rendered dump: a section by name, a statement
 //! by line, a ctor site by the line it was born on — never a raw id.
 //! Where two ctors share a line (T9, L1 and its control, E5 and the
@@ -12,7 +11,7 @@
 //!
 //! The one lease, `known_lease/field-obj-arm-scan`, asserts the
 //! correct behaviour under `common::xfail`: it must fail until the
-//! chartered fix, and a pass fails the run.
+//! defect is fixed, and a pass fails the run.
 
 mod common;
 
@@ -199,7 +198,7 @@ fn t2_ctor_escapes_into_binding() {
     let (ast, facts) = common::facts_of(T2);
     let dump = alm::dump::render_shape(&facts, &ast);
     // LocalDecl and Assignment scan with `Escapes`: a ctor that lands
-    // in a binding is the binding's to free at root exit (6.2), never
+    // in a binding is the binding's to free at root exit, never
     // a temp.
     assert!(section(&dump, "stmt-temp-frees").is_empty());
     assert!(section(&dump, "cond-temp-frees").is_empty());
@@ -413,7 +412,7 @@ fn l1_control_arm_temp_under_record_ctor() {
 
 #[test]
 fn l1_lease_field_obj_arm_scan() {
-    // The analysis and the oracle's count run outside the lease, so a
+    // The analysis and the frozen count run outside the lease, so a
     // panic there is an ordinary failure.
     let (ast, facts) = common::facts_of(L1);
     let Stmt::LocalDecl { exprs, .. } = &ast[0] else {
@@ -442,7 +441,7 @@ fn l1_lease_field_obj_arm_scan() {
     });
 }
 
-// — 6.2: scope death and the root drain (`L6_PORT_MAP.md` §7). The
+// — Scope death and the root drain. The
 // programs keep their own line numbers: the pins name statements by
 // line.
 
@@ -948,7 +947,7 @@ fn s8_arm_split_do_exit() {
     assert_eq!(section(&dump, "join-tags"), ["  @line 4 -> false"]);
     let mine = count_exit_families(&facts);
     assert_eq!((mine.arm_split, mine.do_exit, mine.root_exit), (1, 1, 0));
-    // The arm-split lists' one do-exit witness (`L7_PORT_MAP.md` §8):
+    // The arm-split lists' one do-exit witness:
     // the phi'd carrier freed by the arm map, on the join's edge.
     assert_ir_skeleton("s8_arm_split_do_exit.lua", S8);
 }
@@ -999,12 +998,13 @@ fn s9_arm_split_root() {
     assert_eq!(section(&dump, "join-tags"), ["  @line 3 -> false"]);
     let mine = count_exit_families(&facts);
     assert_eq!((mine.arm_split, mine.do_exit, mine.root_exit), (1, 1, 1));
-    // The arm-split lists' one root-drain witness (`L7_PORT_MAP.md` §8).
+    // The arm-split lists' one root-drain witness.
     assert_ir_skeleton("s9_arm_split_root.lua", S9);
 }
 
-// — 6.3: the return and break edges (`L6_PORT_MAP.md` §7). The
-// programs keep their own line numbers, as 6.2's do.
+// — The return and break edges. The
+// programs keep their own line numbers, as the scope-death and
+// root-drain programs do.
 
 /// E2: a return at the root — no fn entry, the boundary.
 const E2: &str = "local t = {1}
@@ -1091,11 +1091,11 @@ fn case(name: &str) -> String {
 #[test]
 fn e1_return_path_frees() {
     // The corpus twin, and counts only — a nine-return program's
-    // law-derived contents are not worth hand-deriving. Its plate
+    // law-derived contents are not worth hand-deriving. Its census
     // reads: one bare return that frees what it leaves behind, two
     // returns inside a fn that carry their reached binding to the
     // caller, and one scalar return that mints the stmt temp its value
-    // reads (the entry 6.1 could not mint).
+    // reads (a shape the temp-fate programs do not mint).
     let text = case("29_pin_return_path_frees.lua");
     let (_, facts) = common::facts_of(&text);
     let mine = count_exit_families(&facts);
@@ -1161,9 +1161,8 @@ fn e4_break_path() {
     // break hands nothing out, so there is no reach to split by: plain
     // frees only.
     //
-    // (The port map's pre-flight text keyed this entry `@5`; the break
-    // is the program's fourth line. The lines come off the statements
-    // here, not off a hand count.)
+    // (The break is the program's fourth line. The lines come off the
+    // statements here, not off a hand count.)
     let Stmt::While { body, .. } = &ast[1] else {
         panic!("the program's second statement is the loop")
     };
@@ -1359,24 +1358,23 @@ fn e9_fn_scope_exit_assignment() {
     assert_ir_skeleton("e9_fn_scope_exit_assignment.lua", E9);
 }
 
-// — 7.3: the IR skeletons (`L7_PORT_MAP.md` §8). The facts above are
+// — The IR skeletons. The facts above are
 // the law's half; the skeleton is the lowerer's: alm's lowering of the
 // pin's own source must project to the same canonical skeleton as the
-// frozen oracle's fresh IR. Each row below was measured from
-// `oracle_ir` and frozen only after a line-by-line reading confirmed
-// every line against the pin's law — the arm frees, the keeps, the
-// scope deaths, the ret and break edges the facts half asserts are the
-// frees the skeleton shows.
+// frozen row. Each row below was frozen only after a line-by-line
+// reading confirmed every line against the pin's law — the arm frees,
+// the keeps, the scope deaths, the ret and break edges the facts half
+// asserts are the frees the skeleton shows.
 //
 // Three programs have no row: S6 never lowers (the checker refuses the
 // read-after-death — the pin above IS the refusal, byte-exact); L1 is
-// the lease (its oracle skeleton carries the bug — pinning it would
-// pass the bug as green and double L6's one lease); and the two corpus
-// twins are locked cases the corpus skeleton leg already owns.
+// the lease (its frozen skeleton carries the bug — pinning it would
+// pass the bug as green and double the suite's one lease); and the two
+// corpus twins are locked cases the lock-skeleton tests already own.
 
 /// The pin's IR half: alm's lowering, projected, must equal the frozen
-/// oracle skeleton. The three-case failure detail is the corpus leg's,
-/// in miniature.
+/// skeleton row. The three-case failure detail is the lock-skeleton
+/// test's, in miniature.
 fn assert_ir_skeleton(name: &str, text: &str) {
     let want = pin_skeleton(name);
     let program = match lowered(name.to_string(), text.to_string(), true) {
@@ -1439,13 +1437,13 @@ fn skeleton_of(lines: &[&str]) -> common::Skeleton {
         sk.lines.push(line.to_string());
     }
     // The datums: no pin program pools a string, and none crosses the
-    // boundary — the oracle's fresh IR agrees for every row below.
+    // boundary, so every frozen row below carries these defaults.
     sk.strreg = None;
     sk.arg_kind = Some(alm::abi::ALM_ARG_NONE);
     sk
 }
 
-/// The frozen oracle skeletons, keyed by the pin's oracle name.
+/// The frozen skeletons, keyed by the pin's case name.
 fn pin_skeleton(name: &str) -> common::Skeleton {
     let lines: &[&str] = match name {
         "t1_stmt_temp_index_base.lua" => &[

@@ -1,12 +1,8 @@
-//! The ownership corpus sweep (L6's leg — L6_DESIGN.md §7): over the
-//! whole corpus the exit-fate families obey their structural laws,
-//! are a pure function of the source, never panic, and match the
-//! pre-registered family totals (`ownership_pins.rs` holds the
-//! per-family content pins).
-//!
-//! [unhook 14.4] The oracle plate reader and oracle comparison retired
-//! here; the alm-only structural laws, purity check, frozen census
-//! floors, and exact family totals survive.
+//! The ownership corpus sweep: over the whole corpus the exit-fate
+//! families obey their structural laws, are a pure function of the
+//! source, never panic, and meet the frozen census floors and the
+//! exact family totals (`ownership_pins.rs` holds the per-family
+//! content pins).
 
 mod common;
 
@@ -26,7 +22,7 @@ use std::convert::Infallible;
 /// facts (boxed — they cross a `Result` and dwarf the other variants),
 /// and the facts as rendered. A panic is its own outcome, never folded
 /// into a rejection: the planner runs on refused programs too, so a
-/// crash there is this leg's to count.
+/// crash there is this sweep's to count.
 enum Outcome {
     Accepted(Vec<Stmt>, Box<ShapeFacts>, String),
     Refused,
@@ -34,9 +30,9 @@ enum Outcome {
 }
 
 /// One corpus file through the canonical path (front → splice → walk +
-/// checker → gate), the way the oracle compiles it: the case's FLAGS
-/// and link mode, the module root, the walk-pins lever on. The run
-/// takes a 64 MiB thread under its own `catch_unwind`.
+/// checker → gate): the case's FLAGS and link mode, the module root,
+/// the walk-pins lever on. The run takes a 64 MiB thread under its own
+/// `catch_unwind`.
 fn analyze(name: String, text: String) -> Outcome {
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
@@ -63,7 +59,7 @@ fn analyze(name: String, text: String) -> Outcome {
 }
 
 /// The corpus as `(name, text)` — the path under the cases root,
-/// `/`-separated, which is the oracle helper's name for a corpus file.
+/// `/`-separated.
 fn corpus() -> Vec<(String, String)> {
     let root = cases_dir();
     let mut files = Vec::new();
@@ -454,8 +450,8 @@ struct Census {
     /// law.
     boundary_keys: usize,
     boundary_files: usize,
-    /// The arm-split entries as the oracle counts them: the joint of
-    /// four maps, two live since L3.
+    /// The arm-split entries as the census counts them: the joint of
+    /// four maps.
     arm_split: usize,
     /// Frees of a site another carrier also frees in the same list —
     /// two bindings owning one ctor site — and the files holding them.
@@ -612,12 +608,11 @@ impl Census {
         );
     }
 
-    /// The census frozen at 6.3 (L6_DESIGN.md §6), when the organ
-    /// became whole: lower bounds on what that run measured over the
-    /// accepted corpus. The oracle's plate states the six equal-relation
-    /// families exactly and the other leg asserts them; these floors
-    /// cover what the plate cannot see — a family losing its witnesses
-    /// to a later port, or the accepted pool shrinking.
+    /// The frozen census: lower bounds on what the accepted corpus
+    /// measured. The exact family totals state the six equal-relation
+    /// families precisely (ownership_pins.rs asserts them); these
+    /// floors cover what those totals cannot — a family losing its
+    /// witnesses to a later change, or the accepted pool shrinking.
     fn check_frozen(&self, analyzed: usize) {
         let temp_entries = self.entries[2] + self.entries[3] + self.entries[4];
         let floors = [
@@ -693,8 +688,8 @@ fn ownership_corpus_sweep() {
         panics.join(", ")
     );
     census.check_frozen(analyzed);
-    // Pre-registered exact family totals over the accepted corpus
-    // (frozen at 6.3, +1 root-exit / do-exit at 14.2 with
+    // Frozen exact family totals over the accepted corpus
+    // (+1 root-exit / do-exit at 14.2 with
     // len_reserve_default_surface).
     assert_eq!(alm.stmt_temp, 19, "stmt-temp entries over the corpus");
     assert_eq!(alm.cond_temp, 2, "cond-temp entries over the corpus");

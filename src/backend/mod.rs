@@ -1,20 +1,15 @@
-//! The backend — mirror `backend.rs` @ 87aca4c, lines 311–1116:
-//! `generate_llvm_ir`, whole (`L8_DESIGN.md` §3 — the port map). The
-//! emitter's other halves are the sibling modules: `debug` (35–212),
-//! `seams` (214–309), `table` (1118–1366, 1506–1774), `ops` (1368–1504,
-//! 1776–2006), and `decls` — 8.2's registry. The size law splits the
-//! file; no function is taken apart.
+//! The backend — `generate_llvm_ir`. The emitter's other halves are
+//! the sibling modules: `debug`, `seams`, `table`, `ops`, and
+//! `decls`. The size law splits the emitter; no function is taken
+//! apart.
 //!
-//! The deltas are the seam report's, nothing else: readers match
-//! `instr.view()`; the runtime codes come from `crate::abi`; the five
-//! trace pokes (`M:424, 547, 608, 614, 928`) and `use alm_rt::trace`
-//! are never ported, each receipted (`LAYER_NOTES.md` → L8). And 8.2's
-//! cure (P2 b): the thirty-odd `needs_*` locals and the head's forty
-//! hand-written `if`s (`M:948–1072`) are the used-set and its derived
-//! head (`decls.rs`); the anchor's gap-fills read the same set.
+//! Readers match `instr.view()`; the runtime codes come from
+//! `crate::abi`; there are no trace pokes. The used-set and its
+//! derived head live in `decls.rs`; the anchor's gap-fills read the
+//! same set.
 //!
-//! Section order is law 7 of the design note: globals, registry, head,
-//! anchor, code, alias-scope md, debug tail.
+//! Section order is fixed: globals, registry, head, anchor, code,
+//! alias-scope md, debug tail.
 
 mod debug;
 pub mod decls;
@@ -39,7 +34,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
     let mut str_pool: HashMap<&str, (String, u32)> = HashMap::new();
     let mut str_order: Vec<String> = Vec::new();
     let mut str_idx = 0;
-    // The used-set (P2 b): every symbol the module calls, collected
+    // The used-set: every symbol the module calls, collected
     // by `need`; the declare sections are derived from it.
     let mut decls = Used::default();
     let mut needs_hdr_md = false;
@@ -561,7 +556,7 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
     }
 
     // The `out` preamble: the six print declares, unconditional in
-    // every module, registry rows like every other declare (8.2).
+    // every module, registry rows like every other declare.
     let mut out = String::new();
     for id in PRINTS {
         out.push_str(decl(id));

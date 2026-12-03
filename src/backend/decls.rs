@@ -1,19 +1,16 @@
-//! The runtime ABI registry — P2 (b), the L8 cure for the hand-kept ABI
-//! cross-product (`REBASE_PLAN.md` §1.1). Every symbol a module may
-//! declare, its C name and its `declare` line, and the used-set the
-//! emitter collects. The head is derived from the used-set by iterating
-//! the registry, so the declare set and the used set are one by
+//! The runtime ABI registry. Every symbol a module may declare, its
+//! C name and its `declare` line, and the used-set the emitter
+//! collects. The head is derived from the used-set by iterating the
+//! registry, so the declare set and the used set are one by
 //! construction: nothing is declared without a use, and nothing is
 //! called without a declare. The registry is the whole vocabulary: the
 //! six print declares of the `out` preamble are rows too, so no
 //! `declare` text is written anywhere else.
 //!
-//! Mirror keeps this as nine `TableDecls` bools and thirty-odd
-//! `needs_*` locals, one hand-written `if` per declare (`M:948–1072`,
-//! `M:1506–1517`). The registry's order is mirror's head order — law 7
-//! of `L8_DESIGN.md` §3 — and the lock leg is the proof that not one
-//! byte moved (`tests/ll_locks.rs`). The pins below and
-//! `tests/rt_abi.rs` read the law back off the registry and the text.
+//! The registry's order is fixed head order, and the lock leg is the
+//! proof that not one byte moved (`tests/ll_locks.rs`). The pins below
+//! and `tests/rt_abi.rs` read the law back off the registry and the
+//! text.
 
 /// The vocabulary and the registry, from one list: a symbol added here
 /// has its C name and its declare line in the same row, and the order
@@ -108,8 +105,8 @@ const _: () = assert!(RT_ABI.len() == SymId::ALL.len());
 /// preamble follows it.
 const HEAD: usize = SymId::StrIntern as usize;
 
-/// The five coroutine symbols are declared together, as mirror
-/// declares them: any one used, all five declared.
+/// The five coroutine symbols are declared together: any one used,
+/// all five declared.
 pub const CORO: [SymId; 5] = [
     SymId::CoroCreate,
     SymId::CoroResume,
@@ -240,7 +237,7 @@ mod tests {
         used.need(SymId::StrIntern);
         used.need_all(&PRINTS);
         assert_eq!(used.head(), "");
-        // and the preamble reads back as mirror wrote it
+        // and the preamble reads back exactly as the registry spells it
         let mut preamble = String::new();
         for id in PRINTS {
             preamble.push_str(decl(id));

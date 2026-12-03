@@ -91,7 +91,7 @@ impl Checker {
                         .env_overrides
                         .last()
                         .is_some_and(|o| o.contains_key(name));
-                // (The p5 rejection retired with the p9 reversal: a
+                // (The old rejection is retired: a
                 // captured table's binding is cell-backed now, so a
                 // closure-side rebind routes through the cell and every
                 // holder sees it — the judge's semantics, not a

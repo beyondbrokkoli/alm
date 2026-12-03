@@ -1,11 +1,10 @@
-//! The command line — the one place that reads `argv` (`L8_DESIGN.md`
-//! §4): a pure parse into one `Invocation`, the refusal wordings, and
-//! the help text. The pipeline never sees a flag: it sees a `Surface`, a
-//! module root, a link mode and a stage.
+//! The command line — the one place that reads `argv`: a pure parse
+//! into one `Invocation`, the refusal wordings, and the help text. The
+//! pipeline never sees a flag: it sees a `Surface`, a module root, a
+//! link mode and a stage.
 //!
-//! Mirror parses inline (`main.rs:259–395` @ 87aca4c); its refusal
-//! wordings for the shared flags are verbatim here. The dump modes are
-//! alm's own: a dump prints to stdout and writes nothing.
+//! The dump modes are additive surface: a dump prints to stdout and
+//! writes nothing.
 
 use crate::surface::{Flag, Surface};
 use std::path::PathBuf;
@@ -131,7 +130,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut module_root: Option<PathBuf> = None;
     // [ffi] The link mode, parsed like --module-root (pipeline
     // configuration): the ffi gate reads it now, the link reads it
-    // after. mirror's law — last flag wins, no refusal for repeats.
+    // after. Last flag wins; no refusal for repeats.
     let mut standalone = false;
     // The driver's flags: link mode is the build trigger.
     let mut debug = false;
@@ -182,8 +181,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             continue;
         }
         if arg == "-o" || arg == "--output" {
-            // mirror's refusal wordings, verbatim: a missing value and
-            // a directory-shaped path both refuse before anything runs.
+            // Pinned refusal wordings: a missing value and a
+            // directory-shaped path both refuse before anything runs.
             let Some(p) = args.get(i + 1) else {
                 return Err("alm compiler error: --output requires a file path argument".into());
             };
@@ -223,7 +222,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         }
         if let Some(raw) = arg.strip_prefix("--module-root=") {
             // Pipeline configuration, parsed beside the [surface]
-            // flags with mirror's exact refusal wording — it anchors a
+            // flags with its own refusal wording — it anchors a
             // filesystem tree, so it never rides `Surface`.
             if raw.is_empty() {
                 return Err(

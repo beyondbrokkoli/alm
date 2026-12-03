@@ -1,23 +1,23 @@
-//! The lowerer's bridges — mirror `src/lowerer/bridges.rs` @ 87aca4c,
-//! re-seated at 7.4 (law 4). Two halves, one layer to the impl files:
+//! The lowerer's bridges. Two halves, one bridge layer to the impl
+//! files:
 //!
 //! - **The mints** are not here. They are `crate::ir::bridges`, the
 //!   only place an `Instruction` is built, re-exported below so every
 //!   `impl_*.rs` spells `bridges::load_int(…)` for the whole bridge
 //!   layer. This file calls them `mint::` to keep the two halves
 //!   legible side by side.
-//! - **The stateful helpers** stay, as mirror wrote them: the `*_of`
-//!   narrowings and the operand pairings are verbatim; the emitting
-//!   half (`num3`, `table_get`, the stores, the reserve) now hands its
+//! - **The stateful helpers** stay here: the `*_of`
+//!   narrowings and the operand pairings; the emitting
+//!   half (`num3`, `table_get`, the stores, the reserve) hands its
 //!   registers to a mint instead of writing an instruction — and keeps
-//!   the emission order exactly (law 2).
+//!   the emission order exactly.
 //!
-//! The one store (law 3) is minted in `table_set` and `table_set_fast`
+//! The one store is minted in `table_set` and `table_set_fast`
 //! alone: the value's register is checked against the table's elem
 //! under the repr law, `StoreAttrs::of` decides the ownership face by
 //! the elem face, and the nine callers keep their calls.
 //!
-//! The lane decision (7.5, law 5) lives here beside the store's one
+//! The lane decision lives here beside the store's one
 //! mint: `choose_store_lane` is the sole reader of the walk's
 //! fast-store facts below the walk, returning `StoreLane::Fast` with
 //! its proof or `StoreLane::Checked`.
@@ -265,7 +265,7 @@ impl IrLowerer<'_> {
         }
     }
 
-    /// The one store, checked lane (law 3): the store family's one
+    /// The one store, checked lane: the store family's one
     /// mint for its callers. The value is checked against the table's
     /// elem under the repr law, the attrs carry the ownership face the
     /// elem face decides, and the bridge mints. No site moves when a
@@ -286,7 +286,7 @@ impl IrLowerer<'_> {
     /// [fast-lane] The one store, admitted-key lane. The same face law
     /// as `table_set`; `layout` is the walk's verdict and the
     /// continuation block is numbered here, before the mint, and
-    /// becomes the current block after it (law 2's block order).
+    /// becomes the current block after it.
     pub(super) fn table_set_fast(
         &mut self,
         table: Reg<Ptr>,
@@ -323,7 +323,7 @@ impl IrLowerer<'_> {
 }
 
 /// [fast-lane] The lane one store takes — a decision, never a
-/// condition somewhere else (law 5).
+/// condition somewhere else.
 #[derive(Clone, Copy)]
 pub(super) enum StoreLane {
     /// The admitted-key lane: the walk proved an envelope.
@@ -347,7 +347,7 @@ pub(super) enum FastProof {
 }
 
 /// [fast-lane] The one reader of the walk's fast-store facts below
-/// the walk (law 5).
+/// the walk.
 /// [len-run] Proof-selected length strategy for a table site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LenWitness {

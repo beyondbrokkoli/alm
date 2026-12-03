@@ -656,9 +656,9 @@ mod free_except_tests {
 
     // The keep faces behind every returned-table borrow: free_tbl
     // walks the parent's valid slot words and the keep set is the
-    // exact-match veto at each recursion step. These seams carried
-    // zero unit tests until W2 — the closure-over-rows corpus case
-    // exercises them end to end; these pin the veto law at the seam.
+    // exact-match veto at each recursion step. The closure-over-rows
+    // corpus case exercises these seams end to end; these pin the
+    // veto law at the seam.
 
     #[test]
     fn free_except_spares_the_kept_row_and_frees_the_rest() {

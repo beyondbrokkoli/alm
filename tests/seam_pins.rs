@@ -1,10 +1,16 @@
-//! L7.5 and L8.2's single-site seam pins (`L7_DESIGN.md` §9,
-//! `L7_BRIEF_7.5.md` §3, `L8_DESIGN.md` §2): the seams L13 (`--len=run`)
-//! will edit across lowerer and backend, each pinned to one site so the
-//! leg fails loudly the day a second site appears, plus the `Instruction`
-//! seal (L7 law 4) and the `RT_ABI` registry's single-table law (L8.2).
+//! The single-site seam pins: each seam the run law edits across
+//! lowerer and backend is pinned to one site, so the test fails loudly
+//! the day a second site appears. Pinned: the sole `fast_stores`
+//! reader (inside `choose_store_lane`), the sole `table_len(` mint
+//! (inside `lower_expr`), the sole `NewFlags` bit reads (inside
+//! `table_new`), the `table_reserve(` mints and their five callers,
+//! the `Instruction(` seal (constructed only in
+//! `src/ir/instr/bridges.rs`), the sole backend `Instr::TableLen` /
+//! `SymId::TblLen` site, the `RT_ABI` registry's one-table/one-head
+//! law, the `choose_len` witness's single mint and its two readers,
+//! and the runtime's `tbl.border`/`t.border` writer census.
 //!
-//! This is the first leg that reads `src/` directly through
+//! This test reads `src/` directly through
 //! `env!("CARGO_MANIFEST_DIR")` (the others read goldens and cases).
 //! Comments and string/char literal bodies are stripped before counting
 //! so prose mentions never spoof or hide a code site, while line numbers

@@ -1,11 +1,11 @@
-//! The IR cell families — mirror ir.rs lines 247-1026, verbatim.
+//! The IR cell families.
 //!
-//! 7.4 (law 3, the one store): `CellSet`'s seven variants and
-//! `CellSetFast`'s seven are gone — `Instr::TableSet { table, key,
-//! value: TypedReg, attrs }` and its fast twin carry the element type
-//! on the value, and what is orthogonal to the store's shape lives in
-//! `StoreAttrs`. `CellVal` and `CellRepr`'s store half went with them.
-//! `CellGet`'s six variants stay: P1 is the store family only.
+//! The one store: `CellSet`'s seven variants and `CellSetFast`'s
+//! seven are gone — `Instr::TableSet { table, key, value: TypedReg,
+//! attrs }` and its fast twin carry the element type on the value,
+//! and what is orthogonal to the store's shape lives in `StoreAttrs`.
+//! `CellVal` and `CellRepr`'s store half went with them. `CellGet`'s
+//! six variants stay: only the store family collapsed.
 use super::reg::{
     Any, AnyReg, BlockId, Bool, Byte, Float, Int, Ptr, Reg, RegId, RegKind, Repr, Str, StrKey,
     TypedReg,
@@ -59,7 +59,7 @@ impl CellTy {
 
     /// The cell repr a register's face stores through — the Str face
     /// is the Ptr repr, the Byte face its own. This, never the lattice
-    /// `Ty`'s name, is where a store's `elem` clause derives (law 8).
+    /// `Ty`'s name, is where a store's `elem` clause derives.
     pub fn of_reg(reg: AnyReg) -> Self {
         match reg {
             AnyReg::Int(_) => CellTy::Int,
@@ -86,7 +86,7 @@ impl CellTy {
 }
 
 /// The ownership face of a store whose value is a pointer — the one
-/// attribute the store family carries today (law 3).
+/// attribute the store family carries today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreFace {
     /// An owned row: the elem face is `Tbl`, and the static pass has
@@ -100,11 +100,11 @@ pub enum StoreFace {
     Handle,
 }
 
-/// What is orthogonal to a store's shape (law 3): the instruction
+/// What is orthogonal to a store's shape: the instruction
 /// names its operands, and everything else the store means collects
 /// here. Today that is the ownership face alone, and only for a
 /// pointer-repr value — any other repr has no face, and an absent
-/// attribute prints nothing (law 8). A new attribute is a field here
+/// attribute prints nothing. A new attribute is a field here
 /// and one edit in the bridge; no store site moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreAttrs {
@@ -130,14 +130,14 @@ impl StoreAttrs {
     }
 }
 
-/// `TableNew`'s flags byte as the two decisions it encodes (law 6 —
-/// no bare flags): the byte is assembled from these in one bridge
+/// `TableNew`'s flags byte as the two decisions it encodes (no bare
+/// flags): the byte is assembled from these in one bridge
 /// (`instr::bridges::table_new`), never from a literal at a mint site.
 /// Bit 7 says the lanes hold owned tables (`alm_tbl_new` stores it
 /// once; `free_tbl`'s child walk consults it); bit 0 says the table is
 /// born sparse. Bits 1–3 are the elem kind — not the IR's to set; the
-/// backend ORs them in from the elem (`M:rt.rs:255–258` reads all
-/// three fields). Bit 4 ([len-run]) arms the run law, bit 5 picks its
+/// backend ORs them in from the elem, and `alm_tbl_new` reads all
+/// three. Bit 4 ([len-run]) arms the run law, bit 5 picks its
 /// base — `NewFlags` carries the policy and the one bridge ORs it in.
 use crate::abi::LenPolicy;
 
@@ -425,7 +425,7 @@ impl NumRepr for Float {
 
 /// The load family's typed face: a `Reg<E>` names the `CellGet`
 /// variant a checked load through it mints (`instr::bridges::table_get`).
-/// The store half died with the store variants at 7.4 — the one store
+/// The store half died with the store variants — the one store
 /// takes a `TypedReg` and reads the register's repr.
 pub trait CellRepr: Repr {
     fn get(target: Reg<Self>, table: Reg<Ptr>, index: TableKey) -> CellGet;

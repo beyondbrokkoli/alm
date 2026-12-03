@@ -3,7 +3,7 @@ impl Analyzer {
     pub(super) fn check_table_use(&mut self, rec: Gate, obj: &Expr) -> Result<(), ShapeError> {
         if let Expr::Identifier { name, .. } = obj {
             let (_, bind) = self.resolve(name)?;
-            // The rec gate is mirror's law, not a trace artifact: the
+            // The rec gate is a design law, not a trace artifact: the
             // fixpoint passes tolerate nil/moved reads so the lattice
             // can converge; only the recorded pass refuses them.
             if bind.aliases.contains(&NULL_ROOT) && rec.on() {

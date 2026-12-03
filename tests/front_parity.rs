@@ -1,20 +1,15 @@
-//! L2 harness legs (REBASE_PLAN.md §4): the front-end refusal/acceptance
-//! catalog pin and the 450-file front sweep (parse determinism +
-//! catalog completeness).
-//!
-//! [unhook 14.5] The frozen-oracle binary comparison and its
-//! `ALM_TRACE:` filter retired here; the alm-only front-refusal
-//! release-binary law and the 450-file determinism sweep survive.
+//! The front-end refusal/acceptance catalog pin and the 450-file front
+//! sweep (parse determinism + catalog completeness).
 //!
 //! Header scanning happens in Rust on purpose: `grep` treats
 //! `nul_string.lua` (a raw NUL inside) as binary and silently drops it
 //! from `-l` lists; the harness may not lose cases to that.
 //!
-//! The negative-case leg runs alm's RELEASE binary, like run.lua's
-//! lane: the depth guard cases recurse ~10 frames per nesting level to
-//! the 1024 limit, and a debug build's frames overflow an 8 MiB stack
-//! before the guard can fire. Release frames fit and the guard refuses
-//! at exactly the pinned depth.
+//! The negative cases run alm's RELEASE binary: the depth guard cases
+//! recurse ~10 frames per nesting level to the 1024 limit, and a debug
+//! build's frames overflow an 8 MiB stack before the guard can fire.
+//! Release frames fit and the guard refuses at exactly the pinned
+//! depth.
 
 mod common;
 
@@ -42,8 +37,8 @@ impl Case {
         self.path.file_name().unwrap().to_string_lossy().to_string()
     }
 
-    /// The subset of FLAGS the L2 surface owns; later layers' flags
-    /// (`--exe`, `--module-root`) are not yet alm's to take.
+    /// The subset of FLAGS this surface owns; the other flags
+    /// (`--exe`, `--module-root`) are not its to take.
     fn surface_flags(&self) -> Vec<String> {
         self.flags
             .iter()

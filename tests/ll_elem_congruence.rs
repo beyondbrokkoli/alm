@@ -1,12 +1,11 @@
-//! The `.ll` element-congruence law, ported from mirror's
-//! `property_tests` (the pins that compile and then read the emitted
-//! LLVM IR text): every `alm_tbl_new` names the walk's element verdict
-//! in its esize and flags byte, every access face rides the matching
-//! family, and every scalar cell seam allocates the matching storage.
-//! The helpers this file owns: the `Elem` lattice mirror's generator
-//! tracks, the elem-aware program generator, and the congruence
-//! reader — kept here, not in `common`, because only the congruence
-//! pins need them.
+//! The `.ll` element-congruence law (the pins that compile and then
+//! read the emitted LLVM IR text): every `alm_tbl_new` names the
+//! walk's element verdict in its esize and flags byte, every access
+//! face rides the matching family, and every scalar cell seam
+//! allocates the matching storage. The helpers this file owns: the
+//! `Elem` lattice the generator tracks, the elem-aware program
+//! generator, and the congruence reader — kept here, not in `common`,
+//! because only the congruence pins need them.
 
 mod common;
 
@@ -108,8 +107,8 @@ fn report(source: &str, expected: Elem, detail: String) -> String {
     )
 }
 
-/// The elem-aware generator (mirror's `gen_program`, verbatim): every
-/// program is valid by construction and carries its expected verdict.
+/// The elem-aware generator: every program is valid by construction
+/// and carries its expected verdict.
 fn gen_program(rng: &mut Rng) -> (String, Elem) {
     let mut elem: Option<Elem> = None;
     let mut lines: Vec<String> = Vec::new();
@@ -248,9 +247,8 @@ fn ctor_line(rng: &mut Rng, locked: Option<Elem>, elem: &mut Option<Elem>) -> St
     format!("t = {{{}}}", entries.join(", "))
 }
 
-/// The congruence reader (mirror's, verbatim): the artifact's
-/// allocations, access faces and cell seams all name the expected
-/// element.
+/// The congruence reader: the artifact's allocations, access faces
+/// and cell seams all name the expected element.
 fn assert_elem_congruence(ll: &str, expected: Elem, context: &str) {
     let mut news = 0usize;
     let mut accesses = 0usize;
@@ -376,10 +374,10 @@ fn assert_elem_congruence(ll: &str, expected: Elem, context: &str) {
     }
 }
 
-/// Mirror's `generated_programs_keep_one_elem_truth`: 400 generated
-/// programs, each valid by construction, each artifact congruent with
-/// its expected element — and the generator's own distribution pinned
-/// so the sweep cannot silently narrow.
+/// `generated_programs_keep_one_elem_truth`: 400 generated programs,
+/// each valid by construction, each artifact congruent with its
+/// expected element — and the generator's own distribution pinned so
+/// the sweep cannot silently narrow.
 #[test]
 fn generated_programs_keep_one_elem_truth() {
     const SEED: u64 = 0x2026_1021;
@@ -421,7 +419,7 @@ fn generated_programs_keep_one_elem_truth() {
     );
 }
 
-/// Mirror's `generator_sweep_survives_fresh_seeds`: 32 fresh seeds ×
+/// `generator_sweep_survives_fresh_seeds`: 32 fresh seeds ×
 /// 125 programs each — the generator never runs out of Any adoptions
 /// or esize-1 Bool shapes.
 #[test]
@@ -471,7 +469,7 @@ fn generator_sweep_survives_fresh_seeds() {
     );
 }
 
-/// Mirror's `hand_pinned_shapes_match_the_any_law`: the fourteen
+/// `hand_pinned_shapes_match_the_any_law`: the fourteen
 /// hand-pinned shapes (rebinds, branches, loops, mixed ctor entries)
 /// each carry their judged element verdict into the artifact.
 #[test]
@@ -534,7 +532,7 @@ fn hand_pinned_shapes_match_the_any_law() {
     }
 }
 
-/// Mirror's `monomorphic_blocks_keep_one_elem_truth`: generated
+/// `monomorphic_blocks_keep_one_elem_truth`: generated
 /// monomorphic blocks behind closure fences keep their element — no
 /// block degrades the whole program to Any.
 #[test]
@@ -593,7 +591,7 @@ fn monomorphic_blocks_keep_one_elem_truth() {
     }
 }
 
-/// Mirror's `rebind_adoption_probes_stay_pinned`: the rebind adoption
+/// `rebind_adoption_probes_stay_pinned`: the rebind adoption
 /// probes keep their element through the rebind, and the nested
 /// adoption probes mint the inner table at esize 16 (the nested case's
 /// own count, excluding the ptrtoint lanes).

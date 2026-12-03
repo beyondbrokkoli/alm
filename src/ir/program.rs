@@ -1,4 +1,4 @@
-//! The IR program container — mirror ir.rs lines 1242-1280, verbatim.
+//! The IR program container.
 use super::instr::{DbgBind, Instruction, SourceLoc, Terminator};
 use super::reg::BlockId;
 use crate::abi::AlmElem;

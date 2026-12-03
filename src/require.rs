@@ -1,11 +1,12 @@
-//! The require splice (M3): dotted requires resolve against
+//! The require splice: dotted requires resolve against
 //! `--module-root` and amalgamate into the one AST everything
 //! downstream already walks.
 //!
 //! `local M = require("a.b")` disappears as a statement: the module's
 //! chunk is parsed, its own requires spliced the same way, its
-//! `function T.f(...)` sugar desugared into the p26 pattern (hoisted
-//! local function + record-literal field), and the whole chunk is
+//! `function T.f(...)` sugar desugared into the hoisted form (a
+//! local function plus a record-literal field), and the
+//! whole chunk is
 //! wrapped as a zero-parameter local function called exactly once:
 //!
 //! ```text
@@ -41,8 +42,7 @@ use std::path::{Path, PathBuf};
 struct Expander {
     /// [surface] The resolved surface rides the splice so nested
     /// module chunks parse under the same laws as their requirer
-    /// (mirror fanned these through `RequireOpts`; P3's cure is the
-    /// one `&Surface` parameter).
+    /// (one `&Surface` parameter carries it through).
     surface: Surface,
     /// Where dotted requires anchor (`--module-root`, pipeline
     /// configuration — a filesystem tree, not a law; it lives outside
@@ -298,8 +298,7 @@ impl Expander {
             id: NodeId::mint(),
         });
         self.cache.insert(resolved, cache_name.clone());
-        // (trace receipt: mirror pokes TRACE_REQUIRE_SPLICE here; the
-        // signal layer re-adds it.)
+        // (Trace point: the splice itself emits nothing here.)
         Ok(cache_name)
     }
 
@@ -358,10 +357,10 @@ fn is_require_call(expr: Option<&Expr>) -> bool {
     )
 }
 
-// -- the p26 desugar: `function T.f(...)` inside a module chunk
-// becomes the pattern the engine probes already hand-write — a
-// hoisted local function plus the field in the table's constructor
-// literal, the only lane a closure may enter a record by.
+// -- the `function T.f(...)` desugar: a method declaration inside a
+// module chunk becomes the pattern the engine probes already
+// hand-write — a hoisted local function plus the field in the table's
+// constructor literal, the only lane a closure may enter a record by.
 
 fn ident_ok(s: &str) -> bool {
     !s.is_empty()

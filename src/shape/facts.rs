@@ -49,10 +49,10 @@ pub enum KeyShape {
 }
 
 /// [fast-lane] One store the walk proved eligible for the fast lane —
-/// the P4 facts half: presence in `fast_stores` is the whole decision;
-/// minted at exactly one chokepoint (`claim_store` under
-/// `mint_fast_lane`), read by the statement's `NodeId`, re-derived
-/// nowhere. The lowerer (L7) reads it behind `choose_store_lane`.
+/// presence in `fast_stores` is the whole decision; minted at exactly
+/// one chokepoint (`claim_store` under `mint_fast_lane`), read by the
+/// statement's `NodeId`, re-derived nowhere. The lowerer reads it
+/// behind `choose_store_lane`.
 /// [len-run] One fill claim's prefix-run proof (the fast lane's own
 /// soundness facts, read back by the lowerer's witness mint).
 #[derive(Debug, Clone, Copy)]
@@ -144,7 +144,7 @@ impl FnDef {
 }
 
 /// [ffi] One `ffi.new` mint, recorded at the call site the lowerer
-/// (L7) and the reserve-plan builder (L5) both consume straight. The
+/// and the reserve-plan builder both consume straight. The
 /// elem/capacity come from the cdef registry at the checker's choke
 /// point — never re-derived downstream.
 #[derive(Clone, Debug)]
@@ -181,9 +181,9 @@ pub enum FfiVerb {
     },
 }
 
-/// The M2 builtin table: assert/error/tonumber are checker builtins —
+/// The builtin table: assert/error/tonumber are checker builtins —
 /// a call whose name resolves to no user binding falls to the builtin
-/// table, the checker records the verb here, and the lowerer (L7)
+/// table, the checker records the verb here, and the lowerer
 /// consumes it straight (the ffi_verbs seam, one lane over).
 #[derive(Clone)]
 pub enum BuiltinVerb {
@@ -202,9 +202,9 @@ pub enum KeyLane {
 
 /// A call expansion's identity. ROOT (0) is the script's own extent;
 /// every `mint_instance` mints the next id (per-compile deterministic:
-/// ROOT seeded at construction, first expansion 1 — the same sequence
-/// mirror's first compile mints; the counter is the Checker's own, not
-/// a process global, so the in-process sweeps compare equal).
+/// ROOT seeded at construction, first expansion 1; the counter is the
+/// Checker's own, not a process global, so the in-process sweeps
+/// compare equal).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstanceId(pub u32);
 
@@ -213,7 +213,7 @@ impl InstanceId {
 }
 
 /// [ownership] One call expansion's record. The checker writes it as
-/// the expansion runs; the lowerer (L7) reads the ret/env/key-lane/
+/// the expansion runs; the lowerer reads the ret/env/key-lane/
 /// access faces to lower each site against its instance.
 #[derive(Clone, Debug)]
 pub struct InstanceInfo {
@@ -236,14 +236,14 @@ pub struct InstanceInfo {
     pub access_elems: BTreeMap<NodeId, Ty>,
 }
 
-/// [ownership] The walk's output plus the checker's (the L4 merge: the
-/// interleaved checker mints its families into the same facts) — never
-/// a surface field (the P5 cure: the lowerer will take `(ShapeFacts,
-/// &Surface)` as two inputs; `index_base` is dropped forever).
+/// [ownership] The walk's output plus the checker's (the interleaved
+/// checker mints its families into the same facts) — never a surface
+/// field: the lowerer takes `(ShapeFacts, &Surface)` as two inputs,
+/// and `index_base` is dropped forever.
 ///
-/// The diet ledger: L6 adds the exit-fate families (do_exit_frees,
-/// root_exit_frees, stmt/cond/arm_temp_frees, ret_path_*,
-/// break_path_*, arm_do_exit_frees, arm_root_exit_frees).
+/// Includes the exit-fate families (do_exit_frees, root_exit_frees,
+/// stmt/cond/arm_temp_frees, ret_path_*, break_path_*,
+/// arm_do_exit_frees, arm_root_exit_frees).
 #[derive(Clone)]
 pub struct ShapeFacts {
     pub sites: BTreeMap<NodeId, usize>,
@@ -270,9 +270,8 @@ pub struct ShapeFacts {
     pub arm_do_exit_frees: BTreeMap<(NodeId, u8), Vec<ArmFreeEntry>>,
     pub arm_root_exit_frees: Vec<ArmFreeEntry>,
     pub move_poisons: BTreeMap<NodeId, BTreeSet<String>>,
-    /// [fast-lane] The fast-store eligibility facts — the L5 families.
-    /// The dump renders them; the lowerer (L7) reads them behind
-    /// `choose_store_lane`.
+    /// [fast-lane] The fast-store eligibility facts. The dump renders
+    /// them; the lowerer reads them behind `choose_store_lane`.
     pub fast_stores: BTreeMap<NodeId, FastStoreElig>,
     pub reserve_plans: BTreeMap<NodeId, ReservePlan>,
     /// [len-run] The fast lane's prefix-run proofs, per table name: a
@@ -293,15 +292,15 @@ pub struct ShapeFacts {
     pub fn_scope_keys: BTreeMap<NodeId, (NodeId, u8)>,
     pub fn_touched: BTreeMap<NodeId, BTreeSet<String>>,
     /// Each fn literal's capture name -> the walk-scope index its
-    /// binding lives at, minted at definition. (The L4 source swap:
-    /// the walk stamps it, the checker carries the same map through
-    /// its ctx — the facts take the checker's copy.)
+    /// binding lives at, minted at definition. (The walk stamps it,
+    /// the checker carries the same map through its ctx — the facts
+    /// take the checker's copy.)
     pub fn_capture_depths: BTreeMap<NodeId, BTreeMap<String, usize>>,
     /// Every fn literal's body-scope walk depth: the index its body
     /// scope occupies on the walk stack at the definition site.
     pub fn_body_depths: BTreeMap<NodeId, usize>,
-    // — the checker-minted families (L4). `ffi_verbs` has its reader
-    // in the pipeline's ffi gate; the lowerer reads the rest at 7.2.
+    // — the checker-minted families. `ffi_verbs` has its reader
+    // in the pipeline's ffi gate; the lowerer reads the rest.
     pub boundary_elem: Option<Ty>,
     pub local_types: BTreeMap<(NodeId, InstanceId, String), Ty>,
     pub fn_defs: BTreeMap<NodeId, FnDef>,

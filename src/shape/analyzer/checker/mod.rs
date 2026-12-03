@@ -1,16 +1,12 @@
-//! The checker (L4): the statement-order type checker that interleaves
+//! The checker: the statement-order type checker that interleaves
 //! with the recorded walk pass — one `check_stmt` after every
 //! `walk_stmt`, reading the walk's snapshots and minting the
-//! chk-owned fact families. mirror's `checker/mod.rs` @ 87aca4c with
-//! the ten `include!` files dissolved into real modules (Class A1):
-//! bodies verbatim, cross-file methods `pub(super)`.
+//! chk-owned fact families. The implementation is split across real
+//! modules under `checker/`, with cross-file methods `pub(super)`.
 //!
-//! Receipts vs mirror: `alm_rt` signals never port (§B); the omni
-//! watchers landed at L6 (6.4), verbatim less their plate pokes;
-//! `mint_instance` re-homes from a process-global `AtomicU32` to the
-//! Checker's own counter (per-compile deterministic — same sequence
-//! mirror's first compile mints, and the in-process sweeps compare
-//! equal).
+//! `mint_instance` counts on the Checker's own counter, not a
+//! process-global atomic — per-compile deterministic, so the
+//! in-process sweeps compare equal.
 
 use super::WalkState;
 use super::omni;
@@ -178,9 +174,7 @@ pub(super) struct Checker {
     /// The rider's root fn-face home — the checker-side twin of the
     /// walk's `boundary_root_scope` (d0). Top-level fn faces live
     /// HERE, on the checker's own statement-order timeline, instead
-    /// of dropping to the master snapshot. The phase-1 receipts
-    /// (✎checker-fn DROPPED, tier=master-snapshot at top level) were
-    /// this map's absence; the phase-2 plug-in is this map.
+    /// of dropping to the master snapshot.
     ///
     /// Its laws mirror the walk's face timeline exactly (the judge's
     /// law, 2026-11-14): sequential and `do` writes persist, if-arm
@@ -221,7 +215,7 @@ pub(super) struct Checker {
     ffi_mints: BTreeMap<NodeId, FfiMint>,
     /// The compile-time cdef declaration registry — `name -> row`.
     /// Lives and dies with the checker; nothing about it reaches the
-    /// runtime or the plate.
+    /// runtime.
     cdef_registry: BTreeMap<String, CdefRow>,
     /// The declared capacity of the name's current mint binding, for
     /// the static-key bounds check. Maintained at the local-decl and
@@ -232,7 +226,7 @@ pub(super) struct Checker {
     index_base: i64,
     instances: BTreeMap<InstanceId, InstanceInfo>,
     /// The instance-id minter's counter — per-compile deterministic
-    /// (mirror rode a process-global atomic; see the module receipt).
+    /// (not a process-global atomic).
     instance_next: u32,
     local_types: BTreeMap<(NodeId, InstanceId, String), Ty>,
     bare_sites: BTreeMap<(NodeId, InstanceId, String), usize>,

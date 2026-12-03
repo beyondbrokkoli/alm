@@ -1,9 +1,8 @@
 //! [surface] The compat presets: cumulative base toggles named once and
-//! expanded through the same [`Flag`] law every explicit flag rides
-//! (`REBASE_PLAN.md` Appendix D). Membership is data — a new toggle is
-//! a new `Flag` variant and a new row here, and the expansion mechanism
-//! never learns which preset carried it. Layers below the parse see
-//! only a resolved `Surface`.
+//! expanded through the same [`Flag`] law every explicit flag rides.
+//! Membership is data — a new toggle is a new `Flag` variant and a new
+//! row here, and the expansion mechanism never learns which preset
+//! carried it. Stages below the parse see only a resolved `Surface`.
 
 use crate::surface::{Flag, LenMode};
 
@@ -86,8 +85,8 @@ pub fn word(flag: &Flag) -> String {
 /// `--compat=` preset and from an explicit flag. The law is
 /// order-independent: a preset value and an explicit value for the
 /// same family must agree, whichever came second; two presets must
-/// agree with each other; two explicit flags never conflict (mirror's
-/// last-wins law, `surface.rs`).
+/// agree with each other; two explicit flags never conflict — the
+/// plain last-wins assignment in `surface.rs`.
 #[derive(Default)]
 pub struct PresetState {
     compat: [Option<Flag>; 3],
@@ -255,7 +254,7 @@ mod tests {
             .expect("the two Lua presets agree");
     }
 
-    /// Two explicit flags without a preset keep mirror's last-wins.
+    /// Two explicit flags without a preset keep the last-wins law.
     #[test]
     fn explicit_flags_keep_last_wins() {
         let mut st = PresetState::default();

@@ -39,8 +39,8 @@ pub enum UnOp {
 /// A constructor-table key. `Const` is the physical-slot form:
 /// `slot` is physical from the moment it exists ([index-base] minted
 /// at the parser's ctor seam, never shifted later), and `positional`
-/// is provenance only — the P8 cure (REBASE_PLAN.md §1.1): a
-/// positional entry and an explicit `[k] = v` behave identically
+/// is provenance only: a positional entry and an explicit
+/// `[k] = v` behave identically
 /// everywhere downstream, so provenance rides a field no consumer
 /// may match on to change behavior.
 #[derive(Debug, Clone)]

@@ -396,7 +396,7 @@ define_table_abi! {
     ptr_stores: [
         /// The pooled-handle face: interned strings and closure creation
         /// envs. The destination never owns the cell, so a refused store
-        /// drops it (ownership notes in docs/lane_single_brain.md).
+        /// drops it.
         alm_tbl_set => set_core(CellOwnership::BorrowedHandle),
 
         /// The owned-row face: the IR mints this symbol only for `Tbl`
@@ -431,7 +431,7 @@ define_table_abi! {
     ],
 }
 
-/// The store's ownership law as data (the P9 law): the two store
+/// The store's ownership law as data: the two store
 /// faces a lane word can ride. A `BorrowedHandle` store's cell is a
 /// pooled handle the destination never owns — a refused store just
 /// drops it. An `OwnedRow` store's cell is a row the static pass

@@ -112,7 +112,7 @@ impl<'a> IrLowerer<'a> {
                 })
             }
             FfiVerb::Cdef => {
-                // W4: the declaration's effect is entirely
+                // The declaration's effect is entirely
                 // compile-time — registry rows were consumed before
                 // emission. The LoadNull placeholder is gone; the
                 // statement lowers to nothing.

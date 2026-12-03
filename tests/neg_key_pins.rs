@@ -1,7 +1,7 @@
 //! End-to-end runtime pins for negative non-`STR_KEY_TAG` physical key
-//! routing (Option A):
+//! routing:
 //!
-//! 1. P20 genuine-null-row nested loop still aborts loud with the
+//! 1. Genuine-null-row nested loop still aborts loud with the
 //!    null-table-row guard under both exclusive and inclusive loops.
 //! 2. `STR_KEY_TAG`-range integer keys still refuse and immediately
 //!    reclaim `OwnedRow` children (including nested grandchildren) with

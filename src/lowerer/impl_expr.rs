@@ -214,7 +214,7 @@ impl<'a> IrLowerer<'a> {
                         // fresh storage; a body decl shadows the view
                         // naturally, and the view dies with this
                         // scope. Every captured face binds its cell
-                        // (the p9 reversal boxed `Tbl` too); a
+                        // (`Tbl` boxed like the scalars); a
                         // non-boxed owner keeps the redirect marker
                         // instead.
                         let views: Vec<(String, Local)> = depths

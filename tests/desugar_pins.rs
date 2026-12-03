@@ -1,13 +1,9 @@
-//! L2 pins: the desugar latches, their attribution, and the sugars —
-//! ported from mirror_experimental property_tests @ 87aca4c
-//! (h5_for_desugar_reports_at_the_header_pin,
-//! h5_for_desugar_inclusive_latch_pin,
-//! h5_one_to_one_sugars_and_elseif_attribution_pin,
-//! h8_tuple_assign_attribution_pin, h8_elaborator_unit_goldens_pin,
-//! h8_tuple_name_target_goldens_pin).
-//!
-//! Delta: mirror's pins also call `analysis::build_context` on each
-//! result (an L3 seam); that lands with the walk layer.
+//! The desugar pins: the desugar latches, their attribution, and the
+//! sugars (`h5_for_desugar_reports_at_the_header_pin`,
+//! `h5_for_desugar_inclusive_latch_pin`,
+//! `h5_one_to_one_sugars_and_elseif_attribution_pin`,
+//! `h8_tuple_assign_attribution_pin`, `h8_elaborator_unit_goldens_pin`,
+//! `h8_tuple_name_target_goldens_pin`).
 
 use alm::ast::{BinOp, CtorKey, Expr, Loc, NodeId, Stmt};
 use alm::elaborate::{self, TupleTarget};
@@ -533,8 +529,8 @@ fn h8_tuple_name_target_goldens_pin() {
             if is_ident(obj, "b") && is_ident(key, "tuple$k0") && is_ident(value, "tuple$t0")
     ));
 
-    // i, a[i] = i + 1, 20 — the mirror: the cell store lands first,
-    // the name rebinds after it, and the key stays inline.
+    // i, a[i] = i + 1, 20 — the reversed target order: the cell store
+    // lands first, the name rebinds after it, and the key stays inline.
     let classic = elaborate::desugar_tuple_assign(
         at,
         vec![name("i"), cell(ident("a"), ident("i"))],
@@ -583,7 +579,7 @@ fn h8_tuple_name_target_goldens_pin() {
 
     // o[0], ({7})[0] = 5, 6 — a ctor prefix mints a table and runs its
     // entries inside the judge's pre-store window, so it latches.
-    // (P8 note: the {7} entry is positional — the field says so.)
+    // (Note: the {7} entry is positional — the field says so.)
     let ctor = elaborate::desugar_tuple_assign(
         at,
         vec![

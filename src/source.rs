@@ -3,12 +3,10 @@ use std::path::Path;
 
 /// An in-memory source file with its newline offsets precomputed.
 ///
-/// Ported improvement (Class A2 in REBASE_PLAN.md §3.1): mirror counts
-/// newlines per diagnostic in pipeline.rs and keeps a second, private
-/// newline table inside the parser. Here one owner holds the table and
-/// both call sites (today only the lexer; the parser at L2) read it.
-/// The arithmetic is unchanged — `line_of(off)` is `1 +` the number of
-/// newline bytes strictly before `off`, byte offsets throughout.
+/// One owner holds the newline table and both call sites (the lexer
+/// and the parser) read it. The arithmetic: `line_of(off)` is `1 +`
+/// the number of newline bytes strictly before `off`, byte offsets
+/// throughout.
 pub struct SourceFile {
     path: String,
     text: String,
@@ -16,9 +14,8 @@ pub struct SourceFile {
     newlines: Vec<usize>,
 }
 
-/// Reading a source file failed. The CLI renders this with mirror's
-/// wording (path, current directory, system error) so failure output
-/// stays comparable across the two compilers.
+/// Reading a source file failed. The CLI renders this with the fixed
+/// wording: path, current directory, system error.
 #[derive(Debug)]
 pub struct ReadError {
     pub path: String,
@@ -32,9 +29,8 @@ impl fmt::Display for ReadError {
 }
 
 impl ReadError {
-    /// Mirror's exact read-failure block (path, current directory,
-    /// system error) so a missing file looks identical in both
-    /// compilers — the wording the old `main.rs` rendered inline.
+    /// The read-failure wording: path, current directory, system
+    /// error.
     pub fn render(&self) -> String {
         let cwd = std::env::current_dir()
             .map(|p| p.display().to_string())
@@ -80,17 +76,15 @@ impl SourceFile {
         &self.text
     }
 
-    /// 1-based line of a byte offset. Same math as the mirror front end
-    /// (pipeline.rs counts `\n` in `text[..off]`; the parser's newline
-    /// vec partitions on `< off`) — both equal this.
+    /// 1-based line of a byte offset: `1 +` the count of `\n` bytes
+    /// strictly before `off` (the newline vec partitions on `< off`).
     pub fn line_of(&self, off: usize) -> usize {
         1 + self.newlines.partition_point(|&n| n < off)
     }
 
     /// 1-based line and column of a byte offset. The column counts
-    /// bytes since the previous newline (or file start); the mirror
-    /// front end does not render columns yet, so this is additive
-    /// surface for later diagnostic layers, not a parity concern.
+    /// bytes since the previous newline (or file start); additive
+    /// surface for future diagnostics.
     pub fn line_col(&self, off: usize) -> (usize, usize) {
         let line = self.line_of(off);
         let bol = if line == 1 {
@@ -121,7 +115,8 @@ mod tests {
     fn line_of_on_empty_and_blank_files() {
         assert_eq!(SourceFile::new("e.lua", "").line_of(0), 1);
         // Strictly-before semantics: the byte AT a newline offset is
-        // already past that newline (mirror's count over [..off] agrees).
+        // already past that newline (the count over `text[..off]`
+        // agrees).
         assert_eq!(SourceFile::new("n.lua", "\n\n\n").line_of(0), 1);
         assert_eq!(SourceFile::new("n.lua", "\n\n\n").line_of(1), 2);
         assert_eq!(SourceFile::new("n.lua", "\n\n\n").line_of(2), 3);
@@ -140,8 +135,8 @@ mod tests {
 
     #[test]
     fn crlf_lines_count_by_the_lone_newline_byte() {
-        // Parity: only `\n` breaks lines, so a `\r` is an ordinary
-        // (skipped-whitespace) byte — mirror's counting is identical.
+        // Only `\n` breaks lines, so a `\r` is an ordinary
+        // (skipped-whitespace) byte.
         let src = SourceFile::new("t.lua", "a\r\nb");
         assert_eq!(src.line_of(0), 1);
         assert_eq!(src.line_of(2), 1);

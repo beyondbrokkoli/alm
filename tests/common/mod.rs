@@ -1,7 +1,7 @@
-//! Shared corpus idioms for the L2+ harness legs (integration tests
-//! include this via `mod common;`). Each test crate compiles its own
-//! copy, so a leg that needs half the helpers would dead-code the rest
-//! — the allowance below is the module's, not any layer's.
+//! Shared corpus idioms for the integration tests (each includes this
+//! via `mod common;`). Each test crate compiles its own copy, so a
+//! test that needs half the helpers would dead-code the rest — the
+//! allowance below is the module's.
 #![allow(dead_code)]
 
 use alm::abi::{ALM_ARG_NONE, AlmElem, elem_kind_code, elem_size};
@@ -23,14 +23,13 @@ pub fn cases_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("ALM_CASES_DIR") {
         return PathBuf::from(custom);
     }
-    // [unhook 14.2] alm's own corpus is the cases of record; the
-    // oracle's frozen copy is a strict subset (the superset proof:
-    // mirror-only = ∅, alm-only = len_reserve_default_surface.lua).
+    // alm's own corpus is the cases of record — the fuller set, the
+    // one file only it carries being len_reserve_default_surface.lua.
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cases")
 }
 
 /// The module tree the corpus's require cases anchor against (the
-/// plan's 8 module fixtures live under `cases/modules/`).
+/// 8 module fixtures live under `cases/modules/`).
 pub fn module_root() -> PathBuf {
     cases_dir().join("modules")
 }
@@ -48,8 +47,8 @@ pub fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The deterministic xorshift64* generator (mirror's property harness,
-/// verbatim) — the mutation and purity legs' base pool.
+/// The deterministic xorshift64* generator — the mutation and purity
+/// tests' base pool.
 pub struct Rng(u64);
 
 impl Rng {
@@ -81,9 +80,8 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     h
 }
 
-/// The witness kinds mirror's `gen_program` draws from (the Elem
-/// machinery's `.ll`-facing projections — esize/kind flags, the
-/// assert_elem_congruence oracle — are L7+ and never port here).
+/// The witness kinds `gen_program` draws from (the `.ll`-facing
+/// esize/kind-flag projections live with the congruence pins).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Elem {
     Int,
@@ -124,8 +122,7 @@ fn record_witness(kind: Elem, elem: &mut Option<Elem>) {
     });
 }
 
-/// The table-program generator (mirror's `gen_program`, verbatim — the
-/// purity leg's generated bases).
+/// The table-program generator — the purity test's generated bases.
 pub fn gen_program(rng: &mut Rng) -> String {
     let mut elem: Option<Elem> = None;
     let mut lines: Vec<String> = Vec::new();
@@ -262,8 +259,8 @@ fn ctor_line(rng: &mut Rng, locked: Option<Elem>, elem: &mut Option<Elem>) -> St
     format!("t = {{{}}}", entries.join(", "))
 }
 
-/// Parse helper for the in-process pins (mirror's `parse_parts`,
-/// adapted): a diagnostic-free parse or the test dies.
+/// Parse helper for the in-process pins: a diagnostic-free parse or
+/// the test dies.
 pub fn parse_parts(source: &str) -> Vec<alm::ast::Stmt> {
     let src = SourceFile::new("pin.lua", source);
     let out = front(&src, &Surface::default());
@@ -275,11 +272,10 @@ pub fn parse_parts(source: &str) -> Vec<alm::ast::Stmt> {
     out.ast
 }
 
-/// The L3+ analyze leg's driver: front + splice + walk + checker with
+/// The analyze driver: front + splice + walk + checker with
 /// the `walk_pins` lever, on a thread with the sweep's stack headroom.
-/// A panic maps to `Stage::Panicked` exactly as mirror's catch_unwind
-/// harness does. The case's `--exe`/`--lib` FLAGS ride along (the ffi
-/// gate's law).
+/// A panic maps to `Stage::Panicked` through `catch_unwind`. The
+/// case's `--exe`/`--lib` FLAGS ride along (the ffi gate's law).
 pub fn analyze_with_lever(
     path: String,
     text: String,
@@ -314,7 +310,7 @@ pub fn analyze_with_lever(
 
 /// The case's link mode from its `-- FLAGS:` header — `--exe` arms
 /// standalone (exempting the ffi gate), `--lib` or nothing is the
-/// default shared-library mode. Last flag wins, mirror's law.
+/// default shared-library mode. Last flag wins.
 pub fn standalone_of(text: &str) -> bool {
     let mut standalone = false;
     for word in text
@@ -333,12 +329,11 @@ pub fn standalone_of(text: &str) -> bool {
 }
 
 /// The frozen front-refusal catalog: corpus files the front end (lex +
-/// parse + desugar) rejects — verified against mirror's compiled
-/// binary, stderr byte-exact. Classification is front-truth, not a
-/// stderr prefix: the checker also mints `Table Bounds Error`
-/// (`exprkey_const_bounds`, `shape_errors`, `ffi_static_key_over_capacity`
-/// refuse there — mirror's Stage::Front stops first), so prefix
-/// matching over-approximates. 19 files.
+/// parse + desugar) rejects — stderr byte-exact. Classification is
+/// front-truth, not a stderr prefix: the checker also mints
+/// `Table Bounds Error` for `exprkey_const_bounds`, `shape_errors`, and
+/// `ffi_static_key_over_capacity`, but the front end refuses them
+/// first, so prefix matching over-approximates. 19 files.
 pub const FRONT_REFUSALS: &[&str] = &[
     "assign_target_rejected.lua",
     "continue_rejected.lua",
@@ -365,9 +360,10 @@ pub fn is_front_refusal(name: &str) -> bool {
     FRONT_REFUSALS.contains(&name)
 }
 
-/// The L2 surface flags carried in a case's `-- FLAGS:` header; later
-/// layers' flags are not the front end's to read. Unknown-to-L2 words
-/// are skipped, not refused — the corpus pins them for their owners.
+/// The front-end surface flags carried in a case's `-- FLAGS:` header;
+/// the other flags are not the front end's to read. Words the surface
+/// does not know are skipped, not refused — the corpus pins them for
+/// their owners.
 pub fn surface_flags_of(text: &str) -> Surface {
     let mut surface = Surface::default();
     for word in text
@@ -401,13 +397,11 @@ pub fn parse_on_big_stack(path: PathBuf, text: String) -> alm::pipeline::FrontOu
         .expect("sweep thread panicked")
 }
 
-// — the L6 harness (L6_HARNESS.md §3–§5): the oracle plate, the pins'
+// — the exit-family census helpers: the counts struct, the pins'
 // driver and the lease helper.
 
-/// The oracle's exit-family pokes for one program, a count per family
-/// — what its trace plate says it minted (L6_HARNESS.md §3). The
-/// fields follow the registry's slot order; `count_exit_families` is
-/// alm's side of the same table.
+/// One program's exit-family counts. The fields follow the registry's
+/// slot order; `count_exit_families` mints them from the facts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExitCounts {
     pub do_exit: u32,
@@ -418,8 +412,8 @@ pub struct ExitCounts {
     pub arm_temp: u32,
     pub ret_keep: u32,
     pub arm_split: u32,
-    /// No fact records a scalar skip — the oracle's number rides for
-    /// the census alone.
+    /// No fact records a scalar skip — the field exists for the
+    /// census's sake alone.
     pub scalar_skip: u32,
 }
 
@@ -440,14 +434,13 @@ impl ExitCounts {
     }
 }
 
-/// alm's side of the oracle table (L6_HARNESS.md §3): what the facts
-/// hold, per family, in the oracle's units — one key per poke for the
-/// temp maps and the keep-temps. The oracle pokes `DO_EXIT_FREE_SITE`
-/// once per free of every scope-death plan, the root drain's included;
-/// `RET_PATH_FREE_SITE` once per free of the two plain edge lists, and
-/// `RET_KEEP_FREE_SITE` once per keep-free and once per keep-temp key;
-/// and `JOIN_ARM_SPLIT` once per arm-split entry across its four maps
-/// (two live since L3).
+/// The exit-family counts over the facts, in census units — one key
+/// per poke for the temp maps and the keep-temps. `DO_EXIT_FREE_SITE`
+/// counts once per free of every scope-death plan, the root drain's
+/// included; `RET_PATH_FREE_SITE` once per free of the two plain edge
+/// lists, and `RET_KEEP_FREE_SITE` once per keep-free and once per
+/// keep-temp key; and `JOIN_ARM_SPLIT` once per arm-split entry across
+/// its four maps.
 pub fn count_exit_families(facts: &ShapeFacts) -> ExitCounts {
     ExitCounts {
         do_exit: (facts.root_exit_frees.len()
@@ -492,10 +485,10 @@ pub fn section<'a>(dump: &'a str, name: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// The L6 pins' driver: `front` → `build_context` → `shape::analyze`
-/// at base 0 with no splice, the walk-pins lever on (mirror's
-/// `analyze_with` default). The program must come out diagnostic-free
-/// or the pin dies; the run takes the sweep's big-stack thread.
+/// The pins' driver: `front` → `build_context` → `shape::analyze`
+/// at base 0 with no splice, the walk-pins lever on. The program must
+/// come out diagnostic-free or the pin dies; the run takes the sweep's
+/// big-stack thread.
 pub fn facts_of(source: &str) -> (Vec<Stmt>, ShapeFacts) {
     let source = source.to_string();
     std::thread::Builder::new()
@@ -523,7 +516,7 @@ pub fn facts_of(source: &str) -> (Vec<Stmt>, ShapeFacts) {
         .expect("pin thread panicked")
 }
 
-/// The refused program's driver (6.2's diagnostic pin): `facts_of`'s
+/// The refused program's driver: `facts_of`'s
 /// run, keeping the diagnostics instead of refusing them. The exit
 /// planners run on whatever the walk got through — a scope-exit claim
 /// that refuses a later read is minted before it refuses, and
@@ -550,7 +543,7 @@ pub fn facts_with_diagnostics(source: &str) -> (Vec<Stmt>, ShapeFacts) {
         .expect("pin thread panicked")
 }
 
-/// The lease helper (L6_HARNESS.md §5). A known legacy defect is never
+/// The lease helper. A known legacy defect is never
 /// a passing pin of the buggy behaviour: `body` asserts the *correct*
 /// behaviour and is expected to fail. A pass fails the run and names
 /// the lease (`known_lease/<name>`, a namespace of its own) — a
@@ -579,10 +572,9 @@ pub fn site_of(facts: &ShapeFacts, ctor: NodeId) -> usize {
         .unwrap_or_else(|| panic!("no site was minted for ctor {ctor:?}"))
 }
 
-// ---- L7.1: the IR skeleton reader (L7_HARNESS.md §4.2, §5) ----
+// ---- the IR skeleton reader ----
 
-/// The nine len-family locks: their `.ll` is the declined lane's
-/// before-picture, not the oracle's IR. They are read only by the
+/// The nine len-family locks. They are read only by the
 /// stale-lock witness, with `lock_skeleton_lenient`, never by the
 /// census.
 pub const LEN_FAMILY_LOCKS: &[&str] = &[
@@ -597,7 +589,7 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
     "len_store_value_border",
 ];
 
-/// §4.3's symbols plus the eight instruction families no lock
+/// The census's symbols plus the eight instruction families no lock
 /// witnesses. A clean lock's calls must all be in this set; the
 /// lenient reader is the stale-lock witness's exception.
 const SKELETON_SYMBOLS: &[&str] = &[
@@ -653,7 +645,7 @@ const SKELETON_SYMBOLS: &[&str] = &[
 
 /// One projected `@alm_exec` body: the canonical lines and the counts
 /// a pin compares. `strreg` and `arg_kind` are the two backend-minted
-/// datums (§4.2) — facts about the program, never skeleton rows.
+/// datums — facts about the program, never skeleton rows.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct Skeleton {
     pub lines: Vec<String>,
@@ -667,9 +659,8 @@ pub struct Skeleton {
 }
 
 pub fn locks_dir() -> PathBuf {
-    // [unhook 14.2] alm's own lock store — the battery maintains it and
-    // it is byte-identical to the shared scratch copy the mirror tree
-    // used to back this derivation with.
+    // alm's own lock store — the battery maintains it, and it is
+    // byte-identical to the shared scratch copy behind this derivation.
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lock")
 }
 
@@ -687,7 +678,7 @@ fn read_lock(name: &str) -> String {
 }
 
 /// The canonical projection of one `.ll` text (a lock or freshly
-/// emitted IR). Strict: every call must be in §4.3's allowlist.
+/// emitted IR). Strict: every call must be in the census allowlist.
 pub fn ll_skeleton(text: &str) -> Skeleton {
     ll_skeleton_mode(text, false)
 }
@@ -1258,12 +1249,11 @@ fn resolve_load_result(result: &str, ctx: &Ctx<'_>) -> String {
 }
 
 // ————————————————————————————————————————————————————————————————————————
-// The alm side of the skeleton (7.2): the same canonical grammar over
-// `IrProgram` instead of `.ll` text (`L7_HARNESS.md` §4.2, §5). The
-// backend is the source of every shape here — the projection prints
-// what `M:backend.rs` prints, with the reader's canonicalizations
-// applied — and the reader is the judge: `ir_skeleton(program)` must
-// equal `lock_skeleton(name)` (or the oracle's fresh IR for the nine).
+// The alm side of the skeleton: the same canonical grammar over
+// `IrProgram` instead of `.ll` text. The backend is the source of
+// every shape here — the projection prints what the backend prints,
+// with the reader's canonicalizations applied — and the reader is the
+// judge: `ir_skeleton(program)` must equal `lock_skeleton(name)`.
 // Scratch slots do not exist in `IrProgram`: six of the seven
 // transparent spellings are single-instruction field reads; only the
 // one-hop literal fold spans instructions, as one body-wide map.
@@ -1547,11 +1537,10 @@ impl Emitter<'_> {
         for (i, instr) in block.instrs.iter().enumerate() {
             if let Instr::TableSetFast { cont, .. } = instr.view() {
                 let cont = *cont;
-                // The backend asserts the invariant itself
-                // (`M:backend.rs:825–833`): a fast store ends its
-                // block, the block jumps to its own continuation, and
-                // the store's `br` prints inside the store — the
-                // terminator is not printed twice.
+                // The backend asserts the invariant itself: a fast
+                // store ends its block, the block jumps to its own
+                // continuation, and the store's `br` prints inside the
+                // store — the terminator is not printed twice.
                 assert!(
                     i + 1 == block.instrs.len(),
                     "{}: a fast store must end its block (b{})",
@@ -1599,8 +1588,7 @@ impl Emitter<'_> {
                 // Dense prints no call: a raw GEP store the reader drops.
             }
             LayoutVerdict::Sparse => {
-                // The checked call names the face — `checked_store`
-                // (`M:backend.rs:1672–1700`).
+                // The checked call names the face — `checked_store`.
                 let sym = if any_face {
                     "alm_tbl_set_any"
                 } else if row_symbol {
@@ -1834,7 +1822,7 @@ impl Emitter<'_> {
             Instr::TableFreeExcept { table, keeps } => {
                 // One keep names `alm_tbl_free_except`; two or more
                 // name `…_n` with the count last — the keeps ride the
-                // `%kfN` alloca in order (`M:backend.rs:616–640`).
+                // `%kfN` alloca in order.
                 assert!(
                     !keeps.is_empty(),
                     "{}: a TableFreeExcept with no keeps — a plain \
@@ -1920,7 +1908,7 @@ impl Emitter<'_> {
             ),
             // The backend prints the ffi symbol through the strtab's
             // global — a spelling the reader never resolved, with no
-            // lock witness. Fail loudly; never guess (`§4.2`).
+            // lock witness. Fail loudly; never guess.
             Instr::FfiCall { .. } => panic!(
                 "{}: FfiCall has no lock witness and its .ll spelling is \
                  unpinned — failing loudly, never guessing",
@@ -1929,8 +1917,7 @@ impl Emitter<'_> {
             // The div-zero guard: a zero divisor is a runtime trap, so
             // a statically non-zero constant divisor skips the guard —
             // `Some(k) if k != 0` vs everything else, exactly the
-            // backend's match (`M:backend.rs:1809–1826`, `mod_op`
-            // alike). One argument: the divisor.
+            // backend's match, `mod_op` alike. One argument: the divisor.
             Instr::IntDiv(n) | Instr::Mod(n) => match n {
                 NumRegsRhs::Int {
                     right, rhs_const, ..
@@ -1940,8 +1927,8 @@ impl Emitter<'_> {
                 _ => {}
             },
             // The backend's `cmp_regs` sends every Any-face comparison
-            // to `alm_any_eq` (`M:backend.rs:1445–1490`) — the result
-            // is `%a{target}.eq`, canonicalized to `%v{target}`.
+            // to `alm_any_eq` — the result is `%a{target}.eq`,
+            // canonicalized to `%v{target}`.
             Instr::Less(c) | Instr::Leq(c) | Instr::Geq(c) | Instr::Eq(c) => {
                 if let CmpRegs::Any {
                     target,
@@ -1985,7 +1972,7 @@ impl Emitter<'_> {
                         Ty::Str => self.call("alm_print_string", None, vec![self.op(*reg)]),
                         Ty::Any => self.call("alm_any_print", None, vec![self.op(*reg)]),
                         // The undecided operand prints as a literal 0 —
-                        // the register is ignored (`M:backend.rs:803`).
+                        // the register is ignored.
                         Ty::Unknown(_) => {
                             self.call("alm_print_int", None, vec!["0".to_string()]);
                         }
@@ -2005,11 +1992,11 @@ impl Emitter<'_> {
     }
 }
 
-/// The alm side of the skeleton: §4.2's grammar over `IrProgram`. The
-/// two backend-minted datums ride the same way the reader reads them:
-/// `arg_kind` is the boundary elem's kind code (−1 when absent), and
-/// `strreg` is the string pool's size, `None` when empty — the
-/// registry is emitted only when non-empty (`M:backend.rs:927–945`).
+/// The alm side of the skeleton: the canonical grammar over
+/// `IrProgram`. The two backend-minted datums ride the same way the
+/// reader reads them: `arg_kind` is the boundary elem's kind code (−1
+/// when absent), and `strreg` is the string pool's size, `None` when
+/// empty — the registry is emitted only when non-empty.
 pub fn ir_skeleton(program: &IrProgram) -> Skeleton {
     let where_ = program.source_file.display().to_string();
     let facts = collect_facts(program, &where_);
@@ -2024,7 +2011,7 @@ pub fn ir_skeleton(program: &IrProgram) -> Skeleton {
         where_,
     };
     // The backend's entry prologue: `entry:` ends in one `br label
-    // %b0` (`M:backend.rs:882–887`) — the census counts it.
+    // %b0` — the census counts it.
     assert_eq!(
         program.blocks[0].id, 0,
         "{}: the entry block is b0, got b{}",
@@ -2037,10 +2024,10 @@ pub fn ir_skeleton(program: &IrProgram) -> Skeleton {
     em.sk
 }
 
-/// The 7.2 driver: front + splice + walk + checker + lowerer on the
-/// sweep's 64 MiB thread, under `catch_unwind` — a panic maps to
-/// `Stage::Panicked` exactly as the analysis legs do. The case's FLAGS
-/// ride along, and `module_root()` anchors the splice as always.
+/// The lowering driver: front + splice + walk + checker + lowerer on
+/// the sweep's 64 MiB thread, under `catch_unwind` — a panic maps to
+/// `Stage::Panicked` exactly as the analyze helper's does. The case's
+/// FLAGS ride along, and `module_root()` anchors the splice as always.
 pub fn lowered(
     path: String,
     text: String,
@@ -2081,9 +2068,9 @@ pub fn lowered(
         .unwrap_or_else(|_| Err((alm::pipeline::Stage::Panicked, "thread panicked".into())))
 }
 
-/// The 8.1 driver: the lowered program through the backend
-/// (`alm::pipeline::backend_stage`), so a `.ll` leg reads the text the
-/// CLI would write. `path` is the program's `source_file` — pass the
+/// The emission driver: the lowered program through the backend
+/// (`alm::pipeline::backend_stage`), so the `.ll` readers see the text
+/// the CLI would write. `path` is the program's `source_file` — pass the
 /// case's real path, the way the CLI resolves it, and the `!DIFile`
 /// line names the case. The emitter is flat (no recursion), so it runs
 /// on the caller's thread once `lowered` returns; a refusal renders its
@@ -2117,7 +2104,7 @@ pub fn case_text_of(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} unreadable: {e}", path.display()))
 }
 
-/// The lock census's one normalization (L8_DESIGN.md §2): every lock
+/// The lock census's one normalization: every lock
 /// carries `directory: "<CASES_DIR>"` in its `!DIFile` line; a fresh
 /// emission names the real directory. Applied to both sides — a lock
 /// passes through unchanged — the texts compare byte for byte.

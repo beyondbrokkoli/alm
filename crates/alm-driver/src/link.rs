@@ -1,7 +1,6 @@
-//! The clang link: mirror's exact args (`L8_REMAINDER_PLAN.md` §3),
-//! resolved against this workspace's own `target/<profile>` — the
-//! staticlib and the async sidecar the runtime's build script places
-//! there. Zero reference to any other checkout; `ALM_RUNTIME_DIR`
+//! The clang link, its argument set fixed, resolved against this
+//! workspace's own `target/<profile>` — the staticlib and the async
+//! sidecar the runtime's build script places there. `ALM_RUNTIME_DIR`
 //! overrides the directory for exotic setups.
 
 use std::process::{Command, Stdio};

@@ -92,9 +92,8 @@ impl fmt::Display for Diagnostic {
 mod tests {
     use super::Diagnostic;
 
-    // Render parity with mirror's front end: the lexer-refusal pins in
-    // the corpus (`line 7: Syntax Error: Lexer error`) flow through this
-    // exact formatting.
+    // The pinned lexer-refusal wording (`line 7: Syntax Error: Lexer
+    // error`) flows through this exact formatting.
     #[test]
     fn render_matches_the_front_end_format() {
         assert_eq!(

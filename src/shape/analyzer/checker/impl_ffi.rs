@@ -583,7 +583,7 @@ impl Checker {
                 let t = lat.resolve(&raw);
                 match (&args[0], &t) {
                     (Expr::String { value, .. }, Ty::Str) => {
-                        // W4: the declaration string is load-bearing —
+                        // The declaration string is load-bearing —
                         // parsed into registry rows at the choke point.
                         match parse_cdef(value) {
                             Ok(rows) => {

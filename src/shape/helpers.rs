@@ -78,7 +78,7 @@ pub fn extract_guard(condition: &Expr) -> Option<(&str, &Expr)> {
 /// never see a user-space offset. `Guard` is the bare name in every
 /// base; its physical offset is `-index_base` and is derived where
 /// offsets are consumed (admission, reserves). `None` is every other
-/// shape. (L5's fill-loop detector is this seam's consumer-to-come.)
+/// shape. (The fill-loop detector consumes this seam.)
 pub fn guard_key_shape(key: &Expr, guard: &str, index_base: i64) -> Option<crate::shape::KeyShape> {
     use crate::shape::KeyShape;
     let literal = |e: &Expr| match e {
@@ -138,9 +138,8 @@ pub fn guard_key_shape(key: &Expr, guard: &str, index_base: i64) -> Option<crate
 
 #[cfg(test)]
 mod tests {
-    // The two helper-law pins (mirror's fast_lane_facts_pin.rs tail,
-    // kept beside the helpers because the seams are pub(crate)): the
-    // shift-once law and the base-fold law.
+    // The two helper-law pins, kept beside the helpers because the
+    // seams are pub(crate): the shift-once law and the base-fold law.
     use super::{const_key_value, guard_key_shape};
     use crate::ast::{BinOp, Expr, NodeId};
     use crate::shape::KeyShape;

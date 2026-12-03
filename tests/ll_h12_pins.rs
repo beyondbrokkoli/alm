@@ -1,10 +1,9 @@
-//! The h12 closure-instantiation pins, ported from mirror's
-//! `property_tests`: the instance mint law, the per-event break base,
-//! the site law (every nested fact lands on the OUTERMOST extent's
-//! record), the recursion guard's chain input, and the lowerer's
-//! record consumption — each pin compiles the program, reads the
-//! walk's facts through `alm::shape::analyze`, and where the law is
-//! observable in the artifact, reads the `.ll` too.
+//! The h12 closure-instantiation pins: the instance mint law, the
+//! per-event break base, the site law (every nested fact lands on the
+//! OUTERMOST extent's record), the recursion guard's chain input, and
+//! the lowerer's record consumption — each pin compiles the program,
+//! reads the walk's facts through `alm::shape::analyze`, and where the
+//! law is observable in the artifact, reads the `.ll` too.
 
 mod common;
 
@@ -38,7 +37,7 @@ fn analyze(ast: &[Stmt]) -> alm::shape::ShapeFacts {
     shape
 }
 
-/// The exe-mode twin compile (mirror's `compile_exe`): the same
+/// The exe-mode twin compile: the same
 /// program through the standalone lane — the lowerer's cursor picks
 /// must lower clean in both link modes.
 fn compile_exe(source: &str) -> Result<String, String> {
@@ -80,7 +79,7 @@ fn fn_body(ast: &[Stmt], stmt: usize) -> &[Stmt] {
     }
 }
 
-/// Mirror's `h12_break_arm_consumes_the_event_base_pin`: one shared H
+/// `h12_break_arm_consumes_the_event_base_pin`: one shared H
 /// body expands under two depths; the events' absolute bases diverge
 /// by exactly F's while — the Break arm must consult the CURRENT
 /// event's record.
@@ -178,7 +177,7 @@ F()
     let _ = &ast;
 }
 
-/// Mirror's `h12_bridge_totality_pin`: the bridge's totality — the
+/// `h12_bridge_totality_pin`: the bridge's totality — the
 /// children map never carries an empty set, every child names its
 /// call, every instance is reachable from ROOT, the creation site
 /// bridges to ROOT, the field dispatch's kind rides ROOT's record,
@@ -422,7 +421,7 @@ local w = gk()
     );
 }
 
-/// Mirror's `h12_creation_envs_site_law_at_depth_two_pin`: creations
+/// `h12_creation_envs_site_law_at_depth_two_pin`: creations
 /// mint no instance; the value read inside G's body keys against F's
 /// call — the OUTERMOST extent, per site.
 #[test]
@@ -523,7 +522,7 @@ print(0)
     assert_eq!(saw_creation, 2, "one creation entry per site");
 }
 
-/// Mirror's `h12_loop_truth_is_sugar_blind_pin`: the mint arithmetic
+/// `h12_loop_truth_is_sugar_blind_pin`: the mint arithmetic
 /// counts the desugared for's while like any written one — the Host
 /// event under the sugar mints at base 1 exactly as a hand-written
 /// loop would.
@@ -719,7 +718,7 @@ print(F())
     }
 }
 
-/// Mirror's `h12_lowerer_consumes_the_records_pin`: every nested fact
+/// `h12_lowerer_consumes_the_records_pin`: every nested fact
 /// (the shared pairs' bases, the dispatch's owner) lands on the
 /// OUTERMOST extent's record, and the lowerer consumes exactly that.
 #[test]
@@ -855,7 +854,7 @@ print(F())
     let _ = (g_a_call, g_loop_call);
 }
 
-/// Mirror's `h12_multi_event_divergent_depth_lowers_clean_pin`: the
+/// `h12_multi_event_divergent_depth_lowers_clean_pin`: the
 /// divergent-depth pair lowers clean and stays scalar.
 #[test]
 fn h12_multi_event_divergent_depth_lowers_clean_pin() {
@@ -903,7 +902,7 @@ F()
     );
 }
 
-/// Mirror's `h12_multi_event_lowers_clean_at_equal_depth_pin`: both
+/// `h12_multi_event_lowers_clean_at_equal_depth_pin`: both
 /// events of an equal-depth shared body mint at the same absolute
 /// base — the pick is sound there too.
 #[test]
@@ -968,7 +967,7 @@ print(F())
     );
 }
 
-/// Mirror's `h12_nested_dispatch_rides_the_outer_owner_pin`: the
+/// `h12_nested_dispatch_rides_the_outer_owner_pin`: the
 /// field dispatch's kind rides the OWNER's `closure_calls`, its
 /// events mint under the owner's record at the ABSOLUTE base, and the
 /// leaf record carries no shadow maps.
@@ -1095,7 +1094,7 @@ print(acc)
     }
 }
 
-/// Mirror's `h12_recursion_guard_reads_the_instance_chain_pin`: the
+/// `h12_recursion_guard_reads_the_instance_chain_pin`: the
 /// guard's input read off the records alone — the chain's fn_nodes
 /// are exactly the active fn set, the chain pops LIFO, and the owner
 /// is the OUTERMOST extent's instance.
@@ -1253,7 +1252,7 @@ print(F())
     assert!(chain.is_empty(), "back at top level, the chain is empty");
 }
 
-/// Mirror's `h12_three_events_mint_in_body_order_pin`: three events
+/// `h12_three_events_mint_in_body_order_pin`: three events
 /// over one pair, three depths, ascending ids = mint order = body
 /// order — the ordered cursor's exact law.
 #[test]

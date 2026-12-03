@@ -1,5 +1,4 @@
-//! The fast-lane property pins (L5's port of mirror's
-//! `fast_lane_facts_pin.rs`): the lane's admission laws pinned on
+//! The fast-lane property pins: the lane's admission laws pinned on
 //! hand-built conversion loops — the group, poison, row-stored, depth,
 //! and offset families, with their base-1 twins. The two helper-law
 //! pins (`const_key_value`, `guard_key_shape`) live beside the helpers
@@ -229,7 +228,7 @@ fn fast_lane_facts_pin_same_slot_repeat_stays_checked() {
 
 #[test]
 fn fast_lane_facts_pin_two_shapes_one_group_collapse_forward() {
-    // The group law (post-P23 fix): distinct key shapes over one
+    // The group law: distinct key shapes over one
     // (loop, base) — `t[i]` and `t[i+1]` — overlap across trips (at
     // trip i, slot i then slot i+1; at trip i+1, slot i+1 again), so
     // the whole group falls to the checked face: the first sighting's

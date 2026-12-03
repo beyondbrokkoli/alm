@@ -1,17 +1,17 @@
-//! The registry's pins at the text tier (8.2 — P2 (b), `L8_DESIGN.md`
-//! §2): the law the used-set promises, read back off the emitted modules
-//! rather than off its own bookkeeping —
+//! The registry's pins at the text tier: the law the used-set
+//! promises, read back off the emitted modules rather than off its own
+//! bookkeeping —
 //!
 //! 1. no call names an undeclared symbol (every reference is declared
 //!    or defined in the module), and
 //! 2. no conditional declare lacks a use — with one named family: the
 //!    five coroutine symbols are declared together when any one is used
-//!    (mirror's law, the registry's `CORO`); the pin checks that
-//!    exception's precondition too, so nothing else can hide in it —
+//!    (the registry's `CORO`); the pin checks that exception's
+//!    precondition too, so nothing else can hide in it —
 //!
 //! over the 321 locked cases; plus the string-literal law that `declare `
 //! text lives in the registry alone. (The code-level single-site seams
-//! live beside L7.5's in `tests/seam_pins.rs`.)
+//! live in `tests/seam_pins.rs`.)
 
 mod common;
 

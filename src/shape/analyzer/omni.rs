@@ -3,7 +3,7 @@
 //!
 //! The walk owns the master `scopes` stack; the checker rides it with
 //! its own frames. Both tiers evolved by patching whichever stack was
-//! nearest, and the receipts (p30's orphan, fn_defcollection's
+//! nearest, and the receipts (the buried orphan, fn_defcollection's
 //! time-travel) all share one shape: a face moved somewhere no
 //! observer was watching. The omni layer is that observer — built
 //! FROM the boundary root outward, the direction `arg` comes from.
@@ -26,7 +26,7 @@
 //!
 //! - ORPHAN-BURIAL (hard): a scope's life may not cost a surviving
 //!   binding a fn face it carried when the scope opened, unless a
-//!   write inside that scope moved the face. This is the p30 pre-fix
+//!   write inside that scope moved the face. This is the orphan-burial
 //!   bug shape ("exit_scope buried it"), still live as a law the
 //!   master stack must keep proving. The checker-side twin reads the
 //!   birthplace: a face DECLARED at the dying frame dies with it —
@@ -38,7 +38,7 @@
 //!   a depth-0 binding's fn face — the defcollection travels back in
 //!   time (fn_defcollection_order: the first print answers 2 before
 //!   g() ever ran). The trip is a receipt, not a rejection: the
-//!   divergence is chartered on the MASTER side — the walk's own
+//!   divergence is expected on the MASTER side — the walk's own
 //!   type story — while the checker's resolution no longer reads the
 //!   dragged state (the root home answers first), so the runtime
 //!   divergence the pin named is retired.
@@ -51,18 +51,16 @@
 //!   is a different binding and its face rides the chain by right).
 //!
 //! Everything rides the env gate `ALM_OMNI`; default builds compile
-//! the calls down to an enabled() check and emit nothing, so the
-//! trace plate and every golden output stay byte-identical. With
+//! the calls down to an enabled() check and emit nothing, so stderr
+//! and every golden output stay byte-identical. With
 //! `ALM_OMNI` set, events stream to stderr prefixed `[omni]`, stage
 //! dumps render on request (`dump`/`all`/`1` values), and the run
 //! ends with a report. `ALM_OMNI_STRICT=1` turns ORPHAN-BURIAL and
 //! CHAIN-FREEZE trips into a panic — the plug-in phases want the
 //! hard gate on while the foundation is rewired.
 //!
-//! The five plate signals (195-199, trace_signals.txt) fire only
-//! under the gate, so plate.py decodes them on demand and the
-//! default plates stay quiet.
-//! [ownership] The five plate signals never port — alm has no plate.
+//! The omni events fire only under the gate, so a default run emits
+//! nothing and needs no external decoder.
 
 use crate::ast::NodeId;
 use crate::shape::core::{BOUNDARY_ROOT, DECL_PENDING, MOVED_ROOT, NULL_ROOT};
@@ -91,7 +89,7 @@ fn dump_on() -> bool {
 }
 
 /// The hard-gate switch: `ALM_OMNI_STRICT=1` panics the analysis at
-/// report time on any hard trip. Soft trips (the chartered
+/// report time on any hard trip. Soft trips (the expected
 /// divergences) never panic.
 fn strict() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -364,7 +362,7 @@ pub(super) fn scope_push(depth: usize, root_faces: &RootFaces) {
 /// A scope died. The resurrection law: every root face the scope's
 /// birth snapshot carried must still be carried — unless a write
 /// inside the scope's lifetime moved it. A loss with no write is the
-/// p30 pre-fix burial, the hard trip.
+/// burial — the hard trip.
 pub(super) fn scope_pop(depth: usize, root_faces_now: &RootFaces) {
     if !enabled() {
         return;

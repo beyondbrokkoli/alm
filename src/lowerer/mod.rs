@@ -1,10 +1,8 @@
-//! The lowerer — mirror `src/lowerer/` @ 87aca4c, ported whole
-//! (`L7_PORT_MAP.md` §3). Mirror's nine `include!` splices read as
-//! real modules here (Class A1, the checker's precedent): bodies
-//! verbatim, cross-file items `pub(super)` where rustc names one, the
-//! 28 `signal!` vacancies dead (`L7_PORT_MAP.md` §4).
+//! The lowerer. Its implementation is split across real modules (no
+//! `include!` splices), with cross-file items `pub(super)` where
+//! rustc names one.
 //!
-//! 7.4 (law 4): the lowerer mints nothing of its own — every
+//! The lowerer mints nothing of its own — every
 //! instruction it emits is made in `crate::ir::bridges`, reached here
 //! as `bridges::` (the lowerer's bridge module re-exports the mints
 //! beside its own stateful helpers). `TypedReg` is IR vocabulary now.

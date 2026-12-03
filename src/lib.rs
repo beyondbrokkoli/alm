@@ -1,25 +1,23 @@
-//! The alm compiler, rebuilt from mirror_experimental @ 87aca4c.
+//! The alm compiler: source text in, LLVM IR text out.
 //!
-//! Layer 5 of the rebase (REBASE_PLAN.md §4): the front end (L2), the
-//! require splice (L3), the shape walk with the `Ty` lattice (L3), the
-//! interleaved checker (L4), and the fast lane (L5) — the fill-loop
-//! detector's reserve plans plus the post-walk scan's store
-//! eligibility facts, minted at one chokepoint. `ShapeFacts` is the
-//! merged output and `Surface` the walk's second input (the P5 cure).
-//! The ffi gate rides the pipeline behind the checker's verb table.
-//! Layer 6 of the rebase adds the ownership exit planner: temp fates,
-//! scope-death and root frees, and the return and break edges — the
-//! frees/keeps algebra the lowerer will emit — and the omni watcher,
-//! an `ALM_OMNI`-gated observer of the scope law that writes to
-//! stderr only, and only when enabled. Layer 7 of the rebase adds the
-//! IR vocabulary (`src/ir`), the `[abi]` home, the lowerer that mints
-//! the program from the checked facts, and the observatory —
-//! `--dump-ir` renders what an instruction does, never the variant
-//! that carried it. Layer 8 of the rebase adds the backend (`src/backend`,
-//! mirror's emitter whole: the IR program becomes LLVM IR text) and the
-//! CLI module that dispatches the modes, `--dump-llvm` among them.
-//! Nothing here may change
-//! behavior relative to the mirror compiler.
+//! The front end lexes and parses, the elaborator desugars, and the
+//! require splice amalgamates module chunks into the one AST
+//! everything downstream walks. The shape analyzer walks once with the
+//! `Ty` lattice and the interleaved checker; the fast lane — the
+//! fill-loop detector's reserve plans plus the post-walk scan's store
+//! eligibility facts — is minted at one chokepoint, with `ShapeFacts`
+//! the merged output and `Surface` the walk's second input. The
+//! ownership exit planner tracks temp fates, scope-death and root
+//! frees, and the return and break edges — the frees/keeps algebra
+//! the lowerer will emit — and the omni watcher is an `ALM_OMNI`-gated
+//! observer of the scope law that writes to stderr only, and only when
+//! enabled. The ffi gate rides the pipeline behind the checker's verb
+//! table. The typed IR (`src/ir`, with its `[abi]` home) is what the
+//! lowerer mints from the checked facts, and the observatory renders
+//! it — `--dump-ir` prints what an instruction does, never the variant
+//! that carried it. The backend (`src/backend`) turns the IR program
+//! into LLVM IR text, and the CLI module dispatches the modes,
+//! `--dump-llvm` among them.
 
 pub mod abi;
 pub mod analysis;

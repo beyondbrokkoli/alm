@@ -710,7 +710,7 @@ impl Analyzer {
                         self.pin_scalar_pair(rec, left, &lt, right, &rt);
                     }
                     // '..' pins nothing here — the checker's Concat arm
-                    // (L4) is the one law that binds unknowns to Str;
+                    // is the one law that binds unknowns to Str;
                     // the lattice only needs the result type below.
                     BinOp::Concat => {}
                 }
@@ -1055,9 +1055,6 @@ impl Analyzer {
                 .collect();
 
             for &site in &site_ids {
-                // (mirror nests these two guards around the
-                // FILL_LOOP_DENSE signal; §B's removal leaves a
-                // collapsible pair, and clippy is right.)
                 if !is_root(&site)
                     && !is_ghost(&site)
                     && self.layout.verdicts[site] == LayoutVerdict::Growing

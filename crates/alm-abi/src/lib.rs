@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------
-// Boundary element kinds — mirror `lib.rs`, verbatim.
+// Boundary element kinds.
 
 /// The boundary element kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,8 +136,7 @@ define_alm_kinds! {
 // ---------------------------------------------------------------------------
 // String keys — the FNV-1a-64 law under `i64::MIN`, masked to 62 bits.
 
-/// Mirror `rt.rs:1262`, verbatim: FNV-1a-64 under `i64::MIN`, masked
-/// to 62 bits.
+/// FNV-1a-64 under `i64::MIN`, masked to 62 bits.
 pub const STR_KEY_TAG: i64 = i64::MIN;
 
 /// The null handle's key: a NULL string reads as empty everywhere else
@@ -151,7 +150,8 @@ pub fn is_str_key(index: i64) -> bool {
     (index & (3i64 << 62)) == STR_KEY_TAG
 }
 
-/// Mirror `rt.rs:1279–1285`, verbatim.
+/// FNV-1a-64 over the bytes, tagged with `STR_KEY_TAG` and masked to
+/// the low 62 bits.
 pub const fn str_key_of_bytes(bytes: &[u8]) -> i64 {
     let mut h: u64 = 14695981039346656037;
     let mut i: usize = 0;
@@ -236,10 +236,10 @@ pub const ALM_TABLE_LEN_POLICY_OFFSET: usize = 35;
 pub const ALM_TABLE_SPARSE_MAP_OFFSET: usize = 40;
 pub const ALM_TABLE_BORDER_OFFSET: usize = 48;
 
-/// Mirror `rt.rs:38–53`, verbatim in shape: the raw byte-discriminant
-/// mirror of `AlmTable`, so a header read never materializes an invalid
-/// `TableMode` discriminant. The boundary host reads a live table's
-/// `len`, `esize` and `contains_tables` through it.
+/// The raw byte-discriminant mirror of `AlmTable`, so a header read
+/// never materializes an invalid `TableMode` discriminant. The
+/// boundary host reads a live table's `len`, `esize` and
+/// `contains_tables` through it.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RawAlmTable {

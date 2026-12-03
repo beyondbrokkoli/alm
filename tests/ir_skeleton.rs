@@ -1,12 +1,11 @@
-//! L7.1's reader pin (`L7_BRIEF_7.1.md` §2C): the skeleton projection
-//! of the locks and of the oracle's fresh IR, against the census
-//! `L7_HARNESS.md` §4.4 pre-registered.
+//! The skeleton reader pin: the projection of the locks, checked
+//! against the frozen census.
 
 mod common;
 
 use std::collections::BTreeMap;
 
-/// `L7_HARNESS.md` §4.4, pre-registered: (symbol, cases, calls).
+/// The frozen census: (symbol, cases, calls).
 const CENSUS: &[(&str, usize, usize)] = &[
     ("alm_print_nl", 297, 975),
     ("alm_tbl_get", 210, 942),
@@ -141,7 +140,7 @@ fn the_lock_census_is_what_was_measured() {
         .iter()
         .filter(|n| !common::LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .collect();
-    // [unhook 14.2] The orphan rejoined: len_reserve_default_surface's
+    // The orphan rejoined: len_reserve_default_surface's
     // case lives in alm's corpus, so the trustworthy set is 311 + 1 and
     // its lock's skeleton rides the census below.
     assert_eq!(clean.len(), 312, "the trustworthy set moved");
@@ -201,10 +200,10 @@ fn the_lock_census_is_what_was_measured() {
 
 #[test]
 fn the_len_family_locks_carry_the_run_surface_symbols() {
-    // [unhook 14.4] The run-surface lock pin, oracle-free: alm's len
-    // locks are the 13.0 run-surface mints in alm's own lock store —
-    // the run law's `border_set` is in them and the pre-13.0 `_ns`/`_b`
-    // symbol duplicates are not.
+    // The run-surface lock pin, oracle-free: alm's len locks are the
+    // run-surface mints in alm's own lock store — the run law's
+    // `border_set` is in them and the older `_ns`/`_b` symbol
+    // duplicates are not.
     let lock = common::lock_skeleton_lenient("len_runtime_border");
     for (sym, n) in [
         ("alm_tbl_border_set", 1),

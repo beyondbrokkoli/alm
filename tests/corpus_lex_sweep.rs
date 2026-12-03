@@ -1,9 +1,7 @@
-//! Layer-1 corpus sweep (REBASE_PLAN.md §4): the alm lexer must be
-//! behavior-identical to mirror_experimental's, and the frozen corpus at
-//! `mirror_experimental @ 87aca4c` is the witness.
+//! The corpus lex sweep: the frozen corpus pins the lexer's behavior.
 //!
 //! Two corpus files pin lexer refusals — they must fail with the exact
-//! pinned diagnostics (verified against mirror's compiled binary):
+//! pinned diagnostics:
 //!   desugar_hygiene_dollar_rejected.lua → `line 7: Syntax Error: Lexer error`
 //!   nul_string.lua → the embedded-NUL wording, `at byte 68`, line 2
 //! Every other `.lua` under the corpus root (including `modules/`
@@ -19,7 +17,7 @@ fn cases_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("ALM_CASES_DIR") {
         return PathBuf::from(custom);
     }
-    // [unhook 14.2] alm's own corpus — the cases of record.
+    // alm's own corpus — the cases of record.
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cases")
 }
 
@@ -149,8 +147,8 @@ fn corpus_lex_sweep_matches_mirror() {
         }
 
         match name.as_str() {
-            // The two pinned refusals — exact diagnostics, verified
-            // against mirror's binary at 87aca4c.
+            // The two pinned refusals — the exact diagnostics,
+            // pinned verbatim.
             "desugar_hygiene_dollar_rejected.lua" => {
                 let err = out
                     .error

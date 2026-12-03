@@ -74,9 +74,8 @@ struct Binding {
     shape: TableShape,
     /// The fn face — Some(ptr) when the binding holds a function
     /// literal, None when it does not. The old key-presence bit had one
-    /// exception (the boundary `arg` bound with no fn entry — the p30
-    /// orphan precondition); here every binding carries the face, and
-    /// `arg`'s is simply None.
+    /// exception — the boundary `arg` bound with no fn entry; here
+    /// every binding carries the face, and `arg`'s is simply None.
     fn_ptr: Option<NodeId>,
     /// The provenance face — was `prov[d][name]`.
     prov: Option<Prov>,
@@ -120,9 +119,8 @@ struct WalkState {
 /// The recorded pass's gate: fixpoint passes run unrecorded (`None`),
 /// the final pass runs recorded (`Some`) — the walk replays identically
 /// while the pin machinery arms and the rec-gated fact minters fire.
-/// (The checker interleave returned with L4, the fill-loop detector
-/// with L5; the exit-fate minters are the gate's remaining historical
-/// consumers, L6.)
+/// (The checker interleave, the fill-loop detector, and the exit-fate
+/// minters are its consumers.)
 #[derive(Clone, Copy)]
 struct Recording {
     _priv: (),
@@ -147,7 +145,7 @@ enum Prov {
 }
 
 impl WalkState {
-    /// The Oracle — the single resolution path. The master stack is the
+    /// The resolver — the single resolution path. The master stack is the
     /// only place a binding lives; every face reads off the same
     /// Binding at the same depth. The old `.iter().rev().find_map()`
     /// scans (resolve over scopes, resolve_fn over fn_scopes, name_node
@@ -193,9 +191,9 @@ impl WalkState {
 
     /// The fn face: the innermost binding's fn_ptr. An inner non-fn
     /// binding shadows the outer fn (None wins) — exactly the old
-    /// fn_scopes rev-scan, minus the drift. The p30 law ("a fn entry
-    /// rides its name's binding depth") is no longer a written
-    /// agreement; it is the only thing that can happen.
+    /// fn_scopes rev-scan, minus the drift. A fn entry rides its
+    /// name's binding depth — no longer a written agreement; it is
+    /// the only thing that can happen.
     fn resolve_fn(&self, name: &str) -> Option<NodeId> {
         self.binding_at(name)?.1.fn_ptr
     }
@@ -404,8 +402,8 @@ struct Analyzer {
     reads: ReadSideState,
     layout: LayoutFactsState,
     walk_pins: bool,
-    /// [surface] The resolved surface, the walk's second input (the P5
-    /// cure: facts stay base-free; the `[index-base]` seams read this).
+    /// [surface] The resolved surface, the walk's second input (facts
+    /// stay base-free; the `[index-base]` seams read this).
     surface: Surface,
     pin_derived_exprs: BTreeSet<NodeId>,
     pin_justified_names: BTreeSet<String>,
@@ -445,9 +443,8 @@ struct Ledger {
 }
 
 /// [surface] The walk boundary: `ShapeFacts` out, `Surface` in as the
-/// second input — the P5 cure made structural (mirror's
-/// `analyze_with_base(ctx, walk_pins, index_base)` never ports; the
-/// facts carry no surface field for a lowerer to read later).
+/// second input (the facts carry no surface field for a lowerer to
+/// read later).
 pub fn analyze(ctx: &AnalysisContext<'_>, walk_pins: bool, surface: &Surface) -> ShapeFacts {
     let n = ctx.sites.len();
     let mut a = Analyzer {
@@ -603,7 +600,7 @@ pub fn analyze(ctx: &AnalysisContext<'_>, walk_pins: bool, surface: &Surface) ->
     a.pin_justified_names.clear();
     omni::begin_pass(0, "interleave");
 
-    // The L4 interleave: one checker statement between every walk
+    // The checker interleave: one checker statement between every walk
     // statement, reading the walk's snapshots. A walk error breaks the
     // loop before the checker sees that statement; an elems refusal
     // (a missing-value diagnostic already minted) never runs the

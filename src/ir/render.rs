@@ -1,12 +1,11 @@
 //! The IR renderer — `IrProgram::render`, the text `--dump-ir` prints
-//! and the IR goldens freeze (7.3). Law 8 (`L7_DESIGN.md` §4) governs
-//! every line: the dump prints what an instruction *does* — family,
-//! operand registers, element type, face, lane, literal — never the
-//! Rust variant that carried it; an absent attribute prints nothing; no
-//! source line and no node id rides a dump line (`CARRIED_TRAITS.md`
-//! T1 — `Ty::Unknown(n)`/`Ty::Closure(n)` print their lattice name,
-//! never their payload). One instruction per line, one block per
-//! section.
+//! and the IR goldens freeze. One law governs every line: the dump
+//! prints what an instruction *does* — family, operand registers,
+//! element type, face, lane, literal — never the Rust variant that
+//! carried it; an absent attribute prints nothing; no source line and
+//! no node id rides a dump line (`Ty::Unknown(n)`/`Ty::Closure(n)`
+//! print their lattice name, never their payload). One instruction
+//! per line, one block per section.
 //!
 //! The match over `Instr` (`Instruction::view`) is exhaustive with no
 //! `_` arm — a new variant fails to compile until the dump decides,
@@ -24,11 +23,10 @@
 //! `Unknown`/`Ffi`/`Async`) is not recoverable from the dump, so a
 //! lattice-name clause would move the goldens. The ownership face
 //! (`face row` / `face handle`) rides the attrs and prints only when
-//! present (law 8). That is the one spelling both the 7.3 variant set
-//! and 7.4's one store derive — the goldens born at 7.3 did not move
-//! when the store family collapsed (`L7_PORT_MAP.md` §5.4).
-//! `TableNew` is not part of that family: its `elem` clause prints
-//! the lattice name of the `Ty` the instruction carries.
+//! present. That is the one spelling the load rows and the one store
+//! derive alike — the goldens did not move when the store family
+//! collapsed. `TableNew` is not part of that family: its `elem` clause
+//! prints the lattice name of the `Ty` the instruction carries.
 
 use super::cell::{
     CellGet, CellTy, CmpRegs, MoveRegs, NumRegs, NumRegsRhs, PackRegs, PhiRegs, StoreAttrs,
@@ -127,8 +125,7 @@ impl IrProgram {
     }
 }
 
-/// The boundary clause's names — `AlmElem`'s, as the brief's header
-/// row spells them.
+/// The boundary clause's names — `AlmElem`'s variants, spelled short.
 fn boundary_name(elem: AlmElem) -> &'static str {
     match elem {
         AlmElem::Integer => "Int",
@@ -141,7 +138,7 @@ fn boundary_name(elem: AlmElem) -> &'static str {
 
 /// The lattice's names, not Rust's (`Ty::Flt` prints `Float`). The
 /// payloads never print: `Unknown(n)` and `Closure(n)` carry walk
-/// identities, and no node id rides a dump line (law 8, T1).
+/// identities, and no node id rides a dump line.
 fn ty_name(ty: &Ty) -> String {
     match ty {
         Ty::Pending | Ty::Conflict => {
@@ -163,14 +160,14 @@ fn ty_name(ty: &Ty) -> String {
 
 /// The cell repr's name — the store and load rows' `elem` clause. The
 /// repr is what the IR carries and what the one store derives from
-/// the value's register, so the spelling is 7.4-stable.
+/// the value's register; the spelling is the repr's own.
 fn cell_elem_name(repr: &str) -> &str {
     repr
 }
 
 /// A store row's face clause: `Some("row")` / `Some("handle")` when
 /// the attrs carry a face, `None` when the attribute is absent and
-/// nothing prints (law 8).
+/// nothing prints.
 fn face_name(attrs: &StoreAttrs) -> Option<&'static str> {
     match attrs.face {
         Some(StoreFace::Row) => Some("row"),
@@ -409,7 +406,7 @@ fn write_instr(
                 LayoutVerdict::Dense => "dense",
                 LayoutVerdict::Sparse => "sparse",
                 // No corpus witness — the skeleton's posture: loud,
-                // never a guessed row (the brief's §10).
+                // never a guessed row.
                 LayoutVerdict::Growing | LayoutVerdict::BoundsFail => panic!(
                     "a fast store on a {layout:?} layout has no corpus \
                      witness — the growing split's labels are unpinned"

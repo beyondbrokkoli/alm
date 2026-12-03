@@ -1,7 +1,7 @@
-//! The walk goldens (the §3.3.2 golden ladder's L3 rung): every
-//! front-clean corpus case's `--dump-shape` output, frozen. L4's
-//! checker ports splice against this diff surface — drift shows up as
-//! a diff, not a hunch. Bless with `ALM_BLESS=1 cargo test --test
+//! The walk goldens: every front-clean corpus case's `--dump-shape`
+//! output, frozen. The checker's require splice must reproduce the
+//! frozen splices against this diff surface — drift shows up as a
+//! diff, not a hunch. Bless with `ALM_BLESS=1 cargo test --test
 //! walk_goldens`.
 
 mod common;

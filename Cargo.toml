@@ -7,9 +7,8 @@ name = "alm"
 version = "0.1.0"
 edition = "2024"
 
-# [index-base] Parity pin: the lexer is ported behavior-identically from
-# mirror_experimental @ 87aca4c, which builds against logos 0.16.1. Match
-# resolution and span behavior must not drift between the two compilers.
+# [index-base] The lexer's grammar is logos-built and pinned to
+# logos 0.16.1; match resolution and span behavior must not drift.
 [dependencies]
 logos = "=0.16.1"
 alm-abi = { path = "crates/alm-abi" }
@@ -18,9 +17,9 @@ alm-abi = { path = "crates/alm-abi" }
 name = "alm"
 path = "src/lib.rs"
 
-# The workspace's codegen laws — mirror's release profile: the runtime's
-# alignment debug_asserts ride every release build, codegen is one unit,
-# and a panic aborts loud.
+# The workspace's codegen laws: debug-assertions live in release so the
+# runtime's alignment, key-range, and esize debug_asserts stay active,
+# codegen is one unit, and a panic aborts loud.
 [profile.release]
 opt-level = 3
 codegen-units = 1

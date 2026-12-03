@@ -1,7 +1,6 @@
-//! The pre-analyzer census pins (mirror's h6/h5/h7 property pins,
-//! adapted): the identity census trips on a cloned subtree, the
-//! desugar attribution censuses trip on drift, and `fn_touched` rides
-//! the pass across two fn boundaries.
+//! The pre-analyzer census pins: the identity census trips on a
+//! cloned subtree, the desugar attribution censuses trip on drift, and
+//! `fn_touched` rides the pass across two fn boundaries.
 
 mod common;
 

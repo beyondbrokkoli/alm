@@ -1,7 +1,5 @@
-//! The seam plan and the label-closure check — mirror `backend.rs`
-//! lines 214–309 @ 87aca4c, verbatim, with its label tests (2008–2057).
-//! (`L8_DESIGN.md` §3.) The only delta is the read face: readers match
-//! `instr.view()` (the seal, `LOG.md` → 7.4).
+//! The seam plan and the label-closure check, with the label tests.
+//! Readers match `instr.view()`: the instruction's sealed read face.
 
 use crate::ir::{BlockId, Instr, IrProgram};
 

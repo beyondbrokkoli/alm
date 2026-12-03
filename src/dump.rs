@@ -1,18 +1,16 @@
-//! The per-stage debug dumps — alm-only additive surface with no
-//! mirror counterpart, so no future mirror transfer can conflict with
-//! it (REBASE_PLAN.md §3.3.2: golden dumps per layer). L2 brings the
-//! AST dump (`--dump-ast`); L3 adds the walk-facts dump
-//! (`--dump-shape`); the IR's renderer is `src/ir/render.rs`
-//! (`IrProgram::render`) — an exhaustive match inside `src/ir`, so a
-//! new instruction variant fails to compile until the IR dump grows
-//! with it.
+//! The per-stage debug dumps. The AST dump is `--dump-ast`; the
+//! walk-facts dump is `--dump-shape`; the IR's renderer is
+//! `src/ir/render.rs` (`IrProgram::render`) — an exhaustive match
+//! inside `src/ir`, so a new instruction variant fails to compile
+//! until the IR dump grows with it.
 //!
 //! Format laws: one node per line, children indented two spaces;
 //! statements carry `@line` (the desugar attribution pins become
-//! greppable); constructor entries show physical slots and the P8
-//! provenance; `NodeId`s are never printed (they churn when a later
-//! layer parses modules in-process) — the shape dump projects every
-//! `NodeId`-keyed fact through its node's line instead. Every match is
+//! greppable); constructor entries show physical slots and the
+//! positional provenance; `NodeId`s are never printed (they churn
+//! when the splice parses modules in-process) — the shape dump
+//! projects every `NodeId`-keyed fact through its node's line
+//! instead. Every match is
 //! exhaustive with no `_` arm — a new AST variant fails compilation
 //! here until the dump grows, so the dump cannot silently drift from
 //! the tree it reads.
@@ -32,7 +30,7 @@ use std::path::Path;
 /// `--dump-ast` prints the post-desugar program, `--dump-shape` walks
 /// the facts, `--dump-ir` lowers, `--dump-llvm` emits the module. The
 /// walk runs with the recording gate armed and `source_file`
-/// canonicalized (mirror `main.rs:411`) — the same law a build obeys.
+/// canonicalized — the same law a build obeys.
 /// Refusals at any stage carry the stage's diagnostics whole; a clean
 /// dump returns the text (the driver prints it).
 pub fn run_dump(
@@ -314,8 +312,8 @@ fn emit(out: &mut String, depth: usize, text: &str) {
     let _ = writeln!(out, "{}{text}", "  ".repeat(depth));
 }
 
-/// Renders the walk's output exactly as `alm --dump-shape` and the L3
-/// walk goldens print it. Site indices, ghost ids, and unknown-node ids
+/// Renders the walk's output exactly as `alm --dump-shape` and the
+/// shape goldens print it. Site indices, ghost ids, and unknown-node ids
 /// are the walk's own deterministic mint; `NodeId`-keyed facts project
 /// through their node's line (the AST walk below), so two parses of
 /// one source dump identically and in-process sweeps stay stable.
@@ -397,8 +395,8 @@ pub fn render_shape(facts: &ShapeFacts, ast: &[Stmt]) -> String {
         }
     }
 
-    // — the exit-fate families (L6): the scope-death planner's maps
-    // (6.2). A do-exit entry is keyed by the scope that died — its
+    // — the exit-fate families: the scope-death planner's maps. A
+    // do-exit entry is keyed by the scope that died — its
     // statement's line and arm — and frees one site or row ghost; the
     // root drain frees the host chunk's own bindings in name order. A
     // key whose list is empty prints nothing (`do_exit_frees` holds a
@@ -440,8 +438,8 @@ pub fn render_shape(facts: &ShapeFacts, ast: &[Stmt]) -> String {
         }
     }
 
-    // — the exit-fate families (L6): the temp-fate planner's three
-    // maps (6.1) — the ctor sites born in a statement, a condition, an
+    // — the exit-fate families: the temp-fate planner's three maps —
+    // the ctor sites born in a statement, a condition, an
     // and/or operand and freed where the value dies. Site ids print
     // raw like the ghost families; the NodeId keys project through
     // their node's line like every walk family. A section prints only
@@ -472,8 +470,8 @@ pub fn render_shape(facts: &ShapeFacts, ast: &[Stmt]) -> String {
         temp_frees("arm-temp-frees", &facts.arm_temp_frees);
     }
 
-    // — the exit-fate families (L6): the edge planners' four maps
-    // (6.3), each keyed by its own statement — what a return or a break
+    // — the exit-fate families: the edge planners' four maps, each
+    // keyed by its own statement — what a return or a break
     // leaves behind. The three exit lists print one line per free like
     // the root drain; the keep-temps print the temp grammar. The walk
     // may plan one edge twice (a loop body re-walked) and the second
@@ -571,7 +569,7 @@ pub fn render_shape(facts: &ShapeFacts, ast: &[Stmt]) -> String {
         }
     }
 
-    // The scope-death planner's arm-split half (6.2): a mixed binding
+    // The scope-death planner's arm-split half: a mixed binding
     // whose arms release differently frees on the join's tag, keyed by
     // the scope that died like the do-exit entries above.
     {
@@ -698,7 +696,7 @@ pub fn render_shape(facts: &ShapeFacts, ast: &[Stmt]) -> String {
         }
     }
 
-    // — the fast-lane families (L5): the reserve plans a conversion
+    // — the fast-lane families: the reserve plans a conversion
     // loop minted and the store eligibility facts the post-walk scan
     // proved. NodeId keys project through their node's line like every
     // walk family; the plan's ctor reserves print as the stores' lines
@@ -752,7 +750,7 @@ pub fn render_shape(facts: &ShapeFacts, ast: &[Stmt]) -> String {
         }
     }
 
-    // — the checker-minted families (L4). Instance ids are the
+    // — the checker-minted families. Instance ids are the
     // checker's own per-compile counter; every NodeId-keyed entry
     // projects through its node's line like the walk's.
     if let Some(elem) = &facts.boundary_elem {

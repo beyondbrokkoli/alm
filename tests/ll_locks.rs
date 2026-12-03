@@ -1,18 +1,15 @@
-//! The lock leg (8.1) — L8's acceptance test, and the first time a
-//! mismatch can only be the emitter or the debug facts the lowerer
-//! mints: every emitted `.ll` equals the oracle's, byte for byte. The
-//! 311 clean locks against the frozen files; the nine len-family locks
-//! against the oracle's fresh IR (their locks are the declined lane's
-//! before-picture — `LIFETIME_PINS.md`, never compared). The orphan is
-//! reported, never compared.
+//! The lock test — the first place a mismatch can only be the emitter
+//! or the debug facts the lowerer mints: every emitted `.ll` equals
+//! its lock byte for byte, the 312 clean locks and the nine
+//! len-family locks alike, all against the frozen lock files.
 //!
 //! One normalization, on both sides: the `!DIFile` directory
 //! (`common::normalize_difile`). Nothing else moves — not a register, not
 //! a declare, not a `!dbg` id.
 //!
-//! On a mismatch the receipt is the first differing line and its
+//! On a mismatch the report is the first differing line and its
 //! neighbours, never the whole file; the IR dump line for that register
-//! names the side (`LOG.md` → L7).
+//! names the side.
 
 mod common;
 
@@ -31,7 +28,7 @@ fn case_path(name: &str) -> String {
         .to_string()
 }
 
-/// The emitted `.ll` for a locked case — a refusal here is a port bug,
+/// The emitted `.ll` for a locked case — a refusal here is a bug,
 /// and a `Panicked` is counted and asserted zero.
 fn emitted(name: &str) -> String {
     let text = case_text_of(name);
@@ -44,7 +41,7 @@ fn emitted(name: &str) -> String {
     }
 }
 
-/// The failure's receipt: the first differing line with one neighbour
+/// The failure's report: the first differing line with one neighbour
 /// on each side, both texts, and the two line counts.
 fn assert_byte_equal(name: &str, got: &str, want: &str) {
     if got == want {
@@ -101,7 +98,7 @@ fn clean_locks() -> Vec<String> {
 #[test]
 fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
     let names = clean_locks();
-    // [unhook 14.2] The orphan rejoined: len_reserve_default_surface's
+    // The orphan rejoined: len_reserve_default_surface's
     // case lives in alm's corpus and its lock is verified like the
     // rest — the trustworthy set is 311 + 1.
     assert_eq!(names.len(), 312, "the trustworthy set moved");
@@ -117,13 +114,11 @@ fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
 #[test]
 fn the_nine_len_family_locks_equal_the_emitted_ir_byte_for_byte() {
     assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
-    // [unhook 14.2] The len locks graduated: alm's own lock store holds
-    // the 13.0 run-surface mints, so the law is lock byte-identity
-    // against alm's emitted IR — the oracle's fresh default-surface IR
-    // comparison (possible only while the cases' texts came from the
-    // oracle's corpus) retired with it. The run surface stays
-    // oracle-free: `the_len_family_locks_are_not_the_oracles`
-    // (ir_skeleton) keeps that boundary pinned.
+    // The len locks: alm's own lock store holds the run-surface
+    // mints, so the law is lock byte-identity against alm's emitted
+    // IR. The run surface stays oracle-free:
+    // `the_len_family_locks_are_not_the_oracles` (ir_skeleton) keeps
+    // that boundary pinned.
     let mut equal = 0;
     for name in LEN_FAMILY_LOCKS {
         assert_byte_equal(name, &emitted(name), &read_lock_text(name));

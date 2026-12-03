@@ -8,8 +8,8 @@ pub use alm_abi::*;
 
 use crate::shape::Ty;
 
-/// Mirror `backend.rs:14–21`, verbatim: a table is a pointer; an
-/// undecided cell is one byte; only Any widens.
+/// The element-size law: a table is a pointer; an undecided cell is
+/// one byte; only Any widens.
 pub fn elem_size(ty: &Ty) -> u32 {
     match ty {
         Ty::Bool => 1,
@@ -19,8 +19,7 @@ pub fn elem_size(ty: &Ty) -> u32 {
     }
 }
 
-/// Mirror `backend.rs:23–31`, verbatim: the kind bits a `TableNew`
-/// flags byte shifts left by one.
+/// The kind bits a `TableNew` flags byte shifts left by one.
 pub fn elem_kind_code(ty: &Ty) -> u8 {
     match ty {
         Ty::Int => ALM_ARG_INT as u8,
@@ -38,8 +37,8 @@ mod tests {
     use super::*;
     use crate::ast::NodeId;
 
-    /// `L7_BRIEF_7.1.md` §2A: the five kinds and their codes — the
-    /// re-export path pins them beside the SSOT's own tests.
+    /// The five kinds and their codes — the re-export path pins them
+    /// beside the SSOT's own tests.
     #[test]
     fn the_five_kinds_are_the_runtime_codes() {
         assert_eq!(AlmElem::Integer.kind(), 0);
@@ -107,9 +106,8 @@ mod tests {
         }
     }
 
-    /// The lock witness (`L7_BRIEF_7.1.md` §2A): 45 occurrences across
-    /// 15 locks carry this exact key for `"x"` — pinned through the
-    /// re-export, too.
+    /// The lock witness: 45 occurrences across 15 locks carry this
+    /// exact key for `"x"` — pinned through the re-export, too.
     #[test]
     fn the_str_key_witness_is_the_locks_witness() {
         assert_eq!(str_key_of_bytes(b"x"), -5808529385363204345);
