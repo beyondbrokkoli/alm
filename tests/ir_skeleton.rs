@@ -117,16 +117,10 @@ fn exe_locks_scope_out_the_main_wrapper() {
 
 #[test]
 fn the_lock_census_is_what_was_measured() {
-    let names = common::lock_names();
-    assert_eq!(names.len(), 322, "the lock directory's size moved");
-    let clean: Vec<&String> = names
-        .iter()
-        .filter(|n| !common::LEN_FAMILY_LOCKS.contains(&n.as_str()))
-        .collect();
     // The trustworthy set: 322 locks minus the nine len-family locks
     // — len_reserve_default_surface and the promoted fn-orphan case
     // ride the census below like the rest.
-    assert_eq!(clean.len(), 313, "the trustworthy set moved");
+    let clean = common::assert_lock_store_census(&common::lock_names());
 
     let mut total_calls = 0;
     let mut total_brs = 0;
@@ -137,7 +131,7 @@ fn the_lock_census_is_what_was_measured() {
     let mut calls: BTreeMap<String, usize> = BTreeMap::new();
     let mut strregs = 0;
     let mut arg_kinds = 0;
-    for name in clean {
+    for name in &clean {
         let s = common::lock_skeleton(name);
         total_calls += s.calls;
         total_brs += s.brs;
@@ -208,7 +202,7 @@ fn the_len_family_locks_carry_the_run_surface_symbols() {
 #[test]
 fn every_lock_is_one_program() {
     let names = common::lock_names();
-    assert_eq!(names.len(), 322);
+    common::assert_lock_store_census(&names);
     for name in &names {
         let _ = common::lock_skeleton_lenient(name);
     }

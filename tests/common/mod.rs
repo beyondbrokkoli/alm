@@ -610,6 +610,13 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
     "len_store_value_border",
 ];
 
+/// The lock store's frozen size: every `.ll` in `lock/`.
+pub const LOCK_CENSUS: usize = 322;
+
+/// The len-family slice of that store — the nine run-surface mints,
+/// read only through `lock_skeleton_lenient`.
+pub const LEN_FAMILY_CENSUS: usize = 9;
+
 /// The strict allowlist, measured: 48 entries = the 38 symbols the
 /// clean locks call inside `@alm_exec` (the frozen `CENSUS` in
 /// `ir_skeleton.rs`) + 10 forward allowances. Six are referenced by
@@ -721,6 +728,32 @@ pub fn lock_names() -> Vec<String> {
     // Every lock's case lives in alm's corpus, so every lock rides
     // the golden walk.
     names
+}
+
+/// The lock census as one set-inclusion law, stated once: the store
+/// holds `LOCK_CENSUS` locks, `LEN_FAMILY_LOCKS` holds
+/// `LEN_FAMILY_CENSUS` of them, and the clean locks — every name
+/// outside that family — are the remaining
+/// `LOCK_CENSUS - LEN_FAMILY_CENSUS`. Asserts all three legs and
+/// returns the clean locks' names, in `lock_names`' sorted order.
+pub fn assert_lock_store_census(names: &[String]) -> Vec<String> {
+    assert_eq!(names.len(), LOCK_CENSUS, "the lock directory's size moved");
+    assert_eq!(
+        LEN_FAMILY_LOCKS.len(),
+        LEN_FAMILY_CENSUS,
+        "the len-family census moved"
+    );
+    let clean: Vec<String> = names
+        .iter()
+        .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()))
+        .cloned()
+        .collect();
+    assert_eq!(
+        clean.len(),
+        LOCK_CENSUS - LEN_FAMILY_CENSUS,
+        "the trustworthy set moved"
+    );
+    clean
 }
 
 pub fn lock_skeleton(name: &str) -> Skeleton {

@@ -90,8 +90,7 @@ fn emitted(name: &str) -> String {
 #[test]
 fn every_reference_is_declared_and_every_conditional_declare_is_used() {
     let names = lock_names();
-    assert_eq!(names.len(), 322, "the locked corpus moved: {}", names.len());
-    let mut modules = 0;
+    common::assert_lock_store_census(&names);
     for name in &names {
         let s = read(&emitted(name));
         // Law 1: nothing is called that the module neither declares nor
@@ -125,9 +124,7 @@ fn every_reference_is_declared_and_every_conditional_declare_is_used() {
         {
             panic!("{name}: {lone} is declared and no coro symbol is called");
         }
-        modules += 1;
     }
-    assert_eq!(modules, 322);
 }
 
 fn backend_sources() -> Vec<(String, String)> {

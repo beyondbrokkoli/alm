@@ -51,7 +51,7 @@ fn blessing() -> bool {
 #[test]
 fn every_locked_cases_dump_is_frozen_and_cross_checked() {
     let names = lock_names();
-    assert_eq!(names.len(), 322, "the locked corpus moved");
+    common::assert_lock_store_census(&names);
     let bless = blessing();
 
     let mut born = 0usize;

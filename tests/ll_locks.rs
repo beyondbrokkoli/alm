@@ -62,49 +62,31 @@ fn assert_byte_equal(name: &str, got: &str, want: &str) {
     );
 }
 
-fn clean_locks() -> Vec<String> {
-    lock_names()
-        .into_iter()
-        .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()))
-        .collect()
-}
-
 #[test]
 fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
-    let names = clean_locks();
     // The trustworthy set: 322 locks minus the nine len-family locks,
     // len_reserve_default_surface's included — its case lives in alm's
     // corpus and its lock is verified like the rest.
-    assert_eq!(names.len(), 313, "the trustworthy set moved");
-
-    let mut equal = 0;
+    let names = common::assert_lock_store_census(&lock_names());
     for name in &names {
         assert_byte_equal(name, &emitted(name), &read_lock_text(name));
-        equal += 1;
     }
-    assert_eq!(equal, 313, "313 / 313");
 }
 
 #[test]
 fn the_nine_len_family_locks_equal_the_emitted_ir_byte_for_byte() {
-    assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
+    assert_eq!(LEN_FAMILY_LOCKS.len(), common::LEN_FAMILY_CENSUS);
     // The len locks: alm's own lock store holds the run-surface
     // mints, so the law is lock byte-identity against alm's emitted
     // IR. The run surface stays oracle-free:
     // `the_len_family_locks_are_not_the_oracles` (ir_skeleton) keeps
     // that boundary pinned.
-    let mut equal = 0;
     for name in LEN_FAMILY_LOCKS {
         assert_byte_equal(name, &emitted(name), &read_lock_text(name));
-        equal += 1;
     }
-    assert_eq!(equal, 9, "9 / 9");
 }
 
 #[test]
 fn the_lock_census_is_what_was_measured() {
-    let names = lock_names();
-    assert_eq!(names.len(), 322, "the lock directory's size moved");
-    assert_eq!(clean_locks().len(), 313, "the trustworthy set moved");
-    assert_eq!(LEN_FAMILY_LOCKS.len(), 9);
+    common::assert_lock_store_census(&lock_names());
 }
