@@ -3,6 +3,7 @@
 //! under `catch_unwind`, the case's `-- FLAGS:` riding along.
 
 use super::corpus::{module_root, standalone_of, surface_flags_of};
+use alm::ir::IrProgram;
 use alm::pipeline::front;
 use alm::source::SourceFile;
 use std::path::PathBuf;
@@ -128,4 +129,24 @@ pub fn compiled(
                 .join("\n"),
         )
     })
+}
+
+/// The backend over an already-lowered program: the `.ll` text the CLI
+/// would write, so `ir_skeleton` reads what the backend really emits —
+/// the one projection (D9). A refusal panics with the program's name,
+/// the way `lower_locked` does: a pin's program must lower and emit
+/// cleanly, and a refusal here is a bug, not a lane.
+pub fn emitted(program: &IrProgram) -> String {
+    let name = program.source_file.display().to_string();
+    match alm::pipeline::backend_stage(program) {
+        Ok(text) => text,
+        Err((stage, diags)) => {
+            let msg = diags
+                .iter()
+                .map(|d| d.render())
+                .collect::<Vec<_>>()
+                .join("\n");
+            panic!("{name}: a locked case refused at {stage:?}: {msg}")
+        }
+    }
 }

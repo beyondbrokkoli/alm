@@ -12,7 +12,6 @@
 
 mod census;
 mod corpus;
-mod emitter;
 mod generator;
 mod locks;
 mod pins;
@@ -29,8 +28,6 @@ pub use corpus::{
     surface_flags_of,
 };
 #[allow(unused_imports)]
-pub use emitter::ir_skeleton;
-#[allow(unused_imports)]
 pub use generator::{Elem, Rng, fnv1a, gen_program};
 #[allow(unused_imports)]
 pub use locks::{
@@ -43,8 +40,19 @@ pub use pins::{
     site_of,
 };
 #[allow(unused_imports)]
-pub use pipeline::{analyze_with_lever, compiled, lowered, parse_on_big_stack};
+pub use pipeline::{analyze_with_lever, compiled, emitted, lowered, parse_on_big_stack};
 #[allow(unused_imports)]
 pub use skeleton::{Skeleton, ll_skeleton};
 #[allow(unused_imports)]
 pub use xfail::xfail;
+
+/// The alm side of the skeleton, re-defined (I-45, D9): the backend's
+/// real emission, read by the one reader the locks go through — the
+/// test-side double is retired. The datums ride the emitted text, the
+/// way the reader reads them off a lock: `arg_kind` is what
+/// `@alm_arg_kind` answers, `strreg` the `.alm_strreg` pool the
+/// emission carries. Strict, like the census: a shape the reader has
+/// never seen is a stop, not a lenient flag.
+pub fn ir_skeleton(program: &alm::ir::IrProgram) -> Skeleton {
+    ll_skeleton(&emitted(program))
+}
