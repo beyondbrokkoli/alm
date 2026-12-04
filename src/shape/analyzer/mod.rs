@@ -230,7 +230,6 @@ struct LatticeState {
 
 struct GhostMint {
     bases: BTreeSet<usize>,
-    #[allow(dead_code)]
     key: Option<i64>,
 }
 

@@ -15,7 +15,6 @@ pub enum Keep {
 
 #[derive(Clone)]
 pub struct DoExitFree {
-    #[allow(dead_code)]
     pub site: usize,
     pub carrier: String,
     pub keeps: Vec<Keep>,
@@ -83,7 +82,6 @@ pub struct FastStoreElig {
     /// The base name the claim rode; read by the lane pins. A table
     /// can sit in a plan's pre-header and nested lists at once, so
     /// this name alone does not say which claim fired.
-    #[allow(dead_code)]
     pub table: String,
     /// The key's relation to the guard. The lowerer lowers the key
     /// expression and never branches on the shape; it travels with the
@@ -163,22 +161,14 @@ pub enum FfiVerb {
     Load,
     ArgKind,
     Cdef,
-    New {
-        #[allow(dead_code)]
-        name: String,
-    },
-    Sizeof {
-        bytes: i64,
-    },
+    New { name: String },
+    Sizeof { bytes: i64 },
     AsyncCreate,
     AsyncResume,
     AsyncYield,
     AsyncStatus,
     AsyncClose,
-    Drive {
-        base: String,
-        sym: String,
-    },
+    Drive { base: String, sym: String },
 }
 
 /// The builtin table: assert/error/tonumber are checker builtins —
@@ -217,14 +207,10 @@ impl InstanceId {
 /// access faces to lower each site against its instance.
 #[derive(Clone, Debug)]
 pub struct InstanceInfo {
-    #[allow(dead_code)]
     pub call: Option<NodeId>,
     pub fn_node: Option<NodeId>,
-    #[allow(dead_code)]
     pub params: Vec<String>,
-    #[allow(dead_code)]
     pub body: Vec<Stmt>,
-    #[allow(dead_code)]
     pub frame_base: usize,
     pub break_base: usize,
     pub env_face: Option<BTreeMap<String, Ty>>,
@@ -313,7 +299,6 @@ pub struct ShapeFacts {
     pub ffi_mints: BTreeMap<NodeId, FfiMint>,
     pub instances: BTreeMap<InstanceId, InstanceInfo>,
     pub ctor_lines: Vec<usize>,
-    #[allow(dead_code)]
     pub adopt_lines: BTreeMap<String, usize>,
     pub diagnostics: Vec<Diagnostic>,
 }
