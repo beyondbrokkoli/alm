@@ -559,6 +559,7 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
         Law::CensusIntrinsic,
     ),
     ("fixed_math_canary.lua", Law::FloorDiv),
+    ("floor_div_neg_one.lua", Law::FloorDiv),
     ("fn_sugar_dotns.lua", Law::DottedSugar),
     ("free_except_two_keeps.lua", Law::BaseZeroRow),
     (

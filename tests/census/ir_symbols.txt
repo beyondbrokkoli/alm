@@ -1,10 +1,10 @@
-calls 6718
-brs 1800
-rets 318
+calls 6730
+brs 1801
+rets 319
 phis 566
-lines 9402
+lines 9416
 strregs 52
-arg_kinds 318
+arg_kinds 319
 alm_any_eq 2 6
 alm_any_from_bool 3 3
 alm_any_from_float 11 11
@@ -15,13 +15,13 @@ alm_any_print 28 53
 alm_assert_guard 2 4
 alm_coro_resume 1 1
 alm_coro_yield 1 1
-alm_div_zero_guard 9 21
+alm_div_zero_guard 10 25
 alm_error_raise 1 1
 alm_print_bool 16 71
 alm_print_float 18 73
-alm_print_int 262 919
-alm_print_nl 303 985
-alm_print_sep 65 243
+alm_print_int 263 923
+alm_print_nl 304 986
+alm_print_sep 66 246
 alm_print_string 32 112
 alm_str_concat 7 17
 alm_str_key 8 16

@@ -233,6 +233,7 @@ fixed_math_canary.lua 74
 fixed_math_monomorphic_rejected.lua 14
 fixed_math_rebind.lua 16
 float_literal_extremes.lua 19
+floor_div_neg_one.lua 6
 fn_alias_closure.lua 11
 fn_bare_local_divergent.lua 25
 fn_break_boundary_rejected.lua 5

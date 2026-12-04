@@ -220,10 +220,33 @@ fn floor_div_op<N: Repr>(
             "  %t{}.6 = sub i64 %t{}.0, 1\n",
             target.id, target.id
         ));
-        code.push_str(&format!(
-            "  %v{} = select i1 %t{}.5, i64 %t{}.6, i64 %t{}.0\n",
-            target.id, target.id, target.id, target.id
-        ));
+        if matches!(rhs_const, Some(k) if k != 0) {
+            // The constant-divisor path has no `%tN.g0` to select on:
+            // the floored quotient is the answer, byte-identical to the
+            // pre-guard shape. Its `-1` landmine is F22a and belongs to
+            // I-43 — never touch it here.
+            code.push_str(&format!(
+                "  %v{} = select i1 %t{}.5, i64 %t{}.6, i64 %t{}.0\n",
+                target.id, target.id, target.id, target.id
+            ));
+        } else {
+            // The guarded path divided by the substituted `1` whenever
+            // the divisor was `-1`, so the floored quotient is `+x`;
+            // Lua 5.4's own shape (`luaV_idiv`) answers the wrapping
+            // negation for `n == -1` — `INT64_MIN` wraps to itself.
+            code.push_str(&format!(
+                "  %t{}.7 = select i1 %t{}.5, i64 %t{}.6, i64 %t{}.0\n",
+                target.id, target.id, target.id, target.id
+            ));
+            code.push_str(&format!(
+                "  %t{}.8 = sub i64 0, %t{}.7\n",
+                target.id, target.id
+            ));
+            code.push_str(&format!(
+                "  %v{} = select i1 %t{}.g0, i64 %t{}.8, i64 %t{}.7\n",
+                target.id, target.id, target.id, target.id
+            ));
+        }
     }
 }
 

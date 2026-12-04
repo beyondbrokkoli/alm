@@ -176,6 +176,7 @@ first_touch.lua 0 0 0 4 0 0 0 4
 fixed_math_canary.lua 0 0 0 1 0 0 0 1
 fixed_math_rebind.lua 0 0 0 1 0 0 0 1
 float_literal_extremes.lua 0 0 0 0 0 0 0 0
+floor_div_neg_one.lua 0 0 0 0 0 0 0 0
 fn_alias_closure.lua 0 0 0 0 0 0 0 0
 fn_bare_local_divergent.lua 0 0 0 0 0 0 0 0
 fn_break_own_loop.lua 0 0 0 0 0 0 0 0
