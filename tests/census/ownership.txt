@@ -249,6 +249,7 @@ move_rebind_adopt.lua 0 0 0 2 0 0 0 2
 move_then_nil_release.lua 0 0 0 1 0 0 0 1
 named_ctor_row_gates.lua 0 0 0 0 0 0 0 1
 neg_key_store_refuses_and_reclaims.lua 0 0 0 1 0 0 0 1
+neg_zero_sign.lua 0 0 0 0 0 0 0 0
 negative_reserve_sum_noop.lua 0 0 0 1 0 0 0 1
 nested_alias_row_decided.lua 0 0 0 0 0 0 0 3
 nested_break_no_record.lua 0 0 0 0 0 0 0 0

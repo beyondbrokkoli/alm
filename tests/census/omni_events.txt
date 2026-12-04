@@ -328,6 +328,7 @@ moved_twice_rejected.lua 17
 named_ctor_row_gates.lua 11
 named_ctor_row_pending_rejected.lua 10
 neg_key_store_refuses_and_reclaims.lua 11
+neg_zero_sign.lua 11
 negative_reserve_sum_noop.lua 26
 nested_alias_row_decided.lua 32
 nested_alias_row_read_before_value_rejected.lua 26

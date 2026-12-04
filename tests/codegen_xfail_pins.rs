@@ -12,11 +12,14 @@
 //! candidate fix applied in a scratch build turned exactly its own
 //! lease red with the "defect is fixed" message.
 //!
-//! Three leases stand. The three float-literal ones
-//! (`float-literal-unspellable-{small,max,overflow}`) were retired when
-//! `backend::spell_double` landed: that law is a corpus case now,
-//! `cases/float_literal_extremes.lua`, judged against both Lua
-//! runtimes.
+//! Two leases stand in the tree: `floor-div-neg1-sign` below and
+//! `field-obj-arm-scan` in `tests/ownership_pins.rs`. The three
+//! float-literal ones (`float-literal-unspellable-{small,max,overflow}`)
+//! were retired when `backend::spell_double` landed: that law is a
+//! corpus case now, `cases/float_literal_extremes.lua`, judged against
+//! both Lua runtimes. The two `-0.0` ones (`float-move-drops-neg-zero`,
+//! `float-neg-zero-fsub`) retired when the sign of zero became a law of
+//! the surface (D6): their case is `cases/neg_zero_sign.lua`.
 
 mod common;
 
@@ -91,52 +94,6 @@ print(5 // y, -5 // y, 5 // -1, -5 // -1)
             lines,
             vec!["-5\t5\t-5\t5".to_string()],
             "floor division by -1 must negate the quotient"
-        );
-    });
-}
-
-/// `src/ir/reg.rs` (`Float::emit_move`): copying a float emits
-/// `fadd double %src, 0.0`, which under IEEE-754 turns `-0.0` into
-/// `+0.0` (`-0.0 + 0.0 == +0.0`), flipping `1.0 / y` from `-inf` to
-/// `inf`. (`fadd double %src, -0.0` preserves the sign bit.)
-#[test]
-fn lease_float_move_destroys_neg_zero() {
-    let source = "\
-local x = -1.0 * 0.0
-local y = x
-print(1.0 / x, 1.0 / y)
-";
-    let out = assert_clean_build("float_move_neg0", source);
-    let lines = stdout_lines(&out);
-    assert_eq!(lines.len(), 1, "expected one output line: {lines:?}");
-    assert!(
-        lines[0].starts_with("-inf\t"),
-        "precondition: `x = -1.0 * 0.0` must still produce -0.0 before the move, got {:?}",
-        lines[0]
-    );
-    xfail("float-move-drops-neg-zero", move || {
-        assert_eq!(
-            lines,
-            vec!["-inf\t-inf".to_string()],
-            "moving a float local must preserve -0.0"
-        );
-    });
-}
-
-/// `src/backend/ops.rs` (`neg_op`): unary float negation emits
-/// `fsub double 0.0, %v` rather than `fneg double %v`, so `-0.0`
-/// evaluates to `0.0 - 0.0 = +0.0` and `1.0 / (-0.0)` prints `inf`
-/// instead of `-inf`.
-#[test]
-fn lease_float_neg_zero_fsub() {
-    let source = "print(1.0 / (-0.0))\n";
-    let out = assert_clean_build("float_neg_zero_fsub", source);
-    let lines = stdout_lines(&out);
-    xfail("float-neg-zero-fsub", move || {
-        assert_eq!(
-            lines,
-            vec!["-inf".to_string()],
-            "unary negation of 0.0 must produce -0.0"
         );
     });
 }

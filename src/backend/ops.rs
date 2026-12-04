@@ -145,7 +145,7 @@ fn math_op<N: Repr>(
 fn neg_op<N: Repr>(target: &Reg<N>, source: &Reg<N>, code: &mut String) {
     if N::IS_FLOAT {
         code.push_str(&format!(
-            "  %v{} = fsub double 0.0, %v{}\n",
+            "  %v{} = fneg double %v{}\n",
             target.id, source.id
         ));
     } else {

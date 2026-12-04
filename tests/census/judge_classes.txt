@@ -326,6 +326,7 @@ len_join_arm_border.lua
 len_moved_binding.lua
 len_string.lua
 loop_phi_value_position_call.lua
+neg_zero_sign.lua
 nested_fill_minted_rows.lua
 nested_shapes.lua
 rebind_adopt_overwrite_ctor.lua

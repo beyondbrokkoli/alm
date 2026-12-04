@@ -91,7 +91,7 @@ impl Repr for Float {
     const IS_FLOAT: bool = true;
     fn emit_move(target: &Reg<Self>, source: &Reg<Self>, code: &mut String) {
         code.push_str(&format!(
-            "  %v{} = fadd double %v{}, 0.0\n",
+            "  %v{} = fadd double %v{}, -0.0\n",
             target.id, source.id
         ));
     }

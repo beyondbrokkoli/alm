@@ -98,11 +98,17 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                 Instr::StrKeyConst { target, val } => {
                     code.push_str(&format!("  %v{} = add i64 0, {}\n", target.id, val))
                 }
-                Instr::LoadFloat { target, val } => code.push_str(&format!(
-                    "  %v{} = fadd double 0.0, {}\n",
-                    target.id,
-                    spell_double(*val)
-                )),
+                Instr::LoadFloat { target, val } => {
+                    assert!(
+                        !(*val == 0.0 && val.is_sign_negative()),
+                        "LoadFloat(-0.0): the literal identity is fadd 0.0, X, which answers +0.0 — a negated zero lowers through neg_op"
+                    );
+                    code.push_str(&format!(
+                        "  %v{} = fadd double 0.0, {}\n",
+                        target.id,
+                        spell_double(*val)
+                    ))
+                }
                 Instr::LoadBool { target, val } => code.push_str(&format!(
                     "  %v{} = or i1 0, {}\n",
                     target.id,
