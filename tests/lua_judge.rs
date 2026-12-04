@@ -412,6 +412,16 @@ const LUA_DIVERGENCES: &[(&str, Law, Compat)] = &[
     ),
     ("exe_print_and_return.lua", Law::BaseZeroRow, Compat::Closed),
     (
+        "fill_reserve_huge_bound_panic.lua",
+        Law::BaseZeroRow,
+        Compat::Closed,
+    ),
+    (
+        "fill_reserve_offset_wrap_panic.lua",
+        Law::BaseZeroRow,
+        Compat::RidesOnZeroRender,
+    ),
+    (
         "fn_key_divergent_elem_face.lua",
         Law::BaseZeroRow,
         Compat::RidesOnZeroRender,
@@ -607,11 +617,11 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
 // The corpus census, frozen the way the omni watcher freezes its
 // totals — alm's own law, not an aspiration. A class total that moves
 // without its catalog moving fails here with the class named.
-const NOT_POSITIVE: usize = 131;
+const NOT_POSITIVE: usize = 132;
 const FLAGGED: usize = 43;
 const ARGS_PINNED: usize = 37;
 const PINLESS: usize = 12;
-const XFAIL: usize = 6;
+const XFAIL: usize = 4;
 const SIDE_EFFECT: usize = 1;
 const JUDGED_PASS: usize = 102;
 const JUDGE_DIVERGED: usize = 0;

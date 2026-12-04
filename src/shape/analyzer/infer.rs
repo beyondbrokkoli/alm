@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::has_break;
+use crate::ast::has_early_exit;
 
 /// [fast-lane] The arithmetic shape of a numeric expression — sums and
 /// products of literals and names. The walk writes it into
@@ -937,7 +937,7 @@ impl Analyzer {
 
     /// [fast-lane] The walk-time half of the fast lane: recognize one
     /// conversion loop (`guard < bound` with a provably nonnegative,
-    /// only-ascending guard, no breaks, no calls, a bound the body
+    /// only-ascending guard, no early exits, no calls, a bound the body
     /// neither mutates nor stores into) and mint its ReservePlan —
     /// the fills visible and dense at this depth take a pre-header
     /// reserve; the table-of-table names among them plus the nested
@@ -952,7 +952,7 @@ impl Analyzer {
         bound: &Expr,
         body: &[Stmt],
     ) {
-        if has_break(body) {
+        if has_early_exit(body) {
             return;
         }
         if body_has_call(body) {

@@ -694,13 +694,13 @@ fn ownership_corpus_sweep() {
     assert_eq!(alm.stmt_temp, 19, "stmt-temp entries over the corpus");
     assert_eq!(alm.cond_temp, 2, "cond-temp entries over the corpus");
     assert_eq!(alm.arm_temp, 4, "arm-temp entries over the corpus");
-    assert_eq!(alm.root_exit, 227, "root-exit frees over the corpus");
+    assert_eq!(alm.root_exit, 228, "root-exit frees over the corpus");
     assert_eq!(alm.ret_path, 10, "ret/break-path frees over the corpus");
     assert_eq!(alm.ret_keep, 35, "ret-keep frees and keys over the corpus");
     assert_eq!(alm.arm_split, 2, "arm-split entries over the corpus");
     assert!(
-        alm.do_exit <= 398,
-        "{} do-exit frees over the corpus — at most 398",
+        alm.do_exit <= 399,
+        "{} do-exit frees over the corpus — at most 399",
         alm.do_exit
     );
 }

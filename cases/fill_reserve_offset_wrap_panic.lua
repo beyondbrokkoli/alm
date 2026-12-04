@@ -1,14 +1,8 @@
--- EXPECT: 13	0	4	8
--- XFAIL: the pre-header's
--- checked bound + K_eff sum overflows i64 and aborts before the
--- first store; the judge allocates lazily and answers 13 0 4 8.
--- Flip with the reserve-panic law.
--- A fill loop whose bound + K_eff overflows i64. The pre-header
--- widening is the runtime's checked sum, so the loud fatal fires
--- before the first fast store — a silent skip would leave the span
--- short and the unchecked stores writing past it (this shape
--- segfaulted before the checked seam existed). The return-exit keeps
--- the plan alive: has_break declines, return does not.
+-- EXPECT: 14	0	4	8
+-- A fill loop whose bound + K_eff would overflow i64, with an early
+-- return: has_early_exit declines the fast-lane plan, so no widened
+-- pre-header reserve runs and checked stores allocate lazily (printing
+-- 14	0	4	8 on alm's base-0 default surface; Lua prints 13	0	4	8).
 local function fill()
   local t = {}
   local i = 0

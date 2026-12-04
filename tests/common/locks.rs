@@ -24,7 +24,7 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
 ];
 
 /// The lock store's frozen size: every `.ll` in `lock/`.
-pub const LOCK_CENSUS: usize = 322;
+pub const LOCK_CENSUS: usize = 323;
 
 /// The len-family slice of that store — the nine run-surface mints,
 /// read only through `lock_skeleton_lenient`.

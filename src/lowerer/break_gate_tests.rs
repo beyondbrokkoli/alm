@@ -1,5 +1,4 @@
-use crate::ast::has_break;
-use crate::ast::{Expr, Loc, NodeId, Stmt};
+use crate::ast::{Expr, Loc, NodeId, Stmt, has_break, has_early_exit};
 
 fn at() -> Loc {
     Loc { line: 1, col: 1 }
@@ -113,4 +112,60 @@ fn break_inside_a_function_body_is_not_this_loops() {
         id: NodeId::mint(),
     };
     assert!(!has_break(&[fn_with_own_loop]));
+}
+
+#[test]
+fn early_exit_catches_return_at_any_loop_depth_and_stops_at_fn() {
+    let ret = vec![Stmt::Return {
+        value: None,
+        loc: at(),
+        id: NodeId::mint(),
+    }];
+    let cond = Expr::Boolean {
+        value: true,
+        id: NodeId::mint(),
+    };
+    assert!(has_early_exit(&ret));
+    assert!(!has_early_exit(&[assign_i()]));
+    assert!(has_early_exit(&[Stmt::Do {
+        body: ret.clone(),
+        loc: at(),
+        id: NodeId::mint(),
+    }]));
+    assert!(has_early_exit(&[Stmt::If {
+        condition: cond.clone(),
+        then_body: ret.clone(),
+        else_body: vec![],
+        loc: at(),
+        id: NodeId::mint(),
+    }]));
+    // A return inside a nested while still exits the enclosing function.
+    assert!(has_early_exit(&[Stmt::While {
+        condition: cond.clone(),
+        body: ret.clone(),
+        loc: at(),
+        id: NodeId::mint(),
+    }]));
+    // A break inside a nested while still binds to the inner loop, not the outer one.
+    assert!(!has_early_exit(&[Stmt::While {
+        condition: cond,
+        body: vec![Stmt::Break {
+            loc: at(),
+            id: NodeId::mint(),
+        }],
+        loc: at(),
+        id: NodeId::mint(),
+    }]));
+    // A nested function owns its own returns.
+    let fn_with_ret = Stmt::LocalDecl {
+        names: vec!["f".to_string()],
+        exprs: vec![Expr::Function {
+            params: vec![],
+            body: ret,
+            id: NodeId::mint(),
+        }],
+        loc: at(),
+        id: NodeId::mint(),
+    };
+    assert!(!has_early_exit(&[fn_with_ret]));
 }

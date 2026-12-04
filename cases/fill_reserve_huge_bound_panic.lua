@@ -1,14 +1,8 @@
--- EXPECT: 8
--- XFAIL: the pre-header
--- materializes the reserve from the raw bound, so an unfillable
--- bound aborts before the first store; the judge allocates lazily
--- and prints 8. Flip when reserves stop materializing eagerly from
--- the bound.
--- The no-offset sibling: the reserve is the raw bound, and a
--- maxinteger bound is unallocatable — the allocator's checked layout
--- math aborts loudly. Pinning the current law: pre-header
--- over-reporting on an unfillable bound dies diagnosed (the extreme
--- data point for the zero-trip reserve decision).
+-- EXPECT: 9
+-- An early return inside a fill loop declines the fast-lane reserve:
+-- the pre-header does not materialize the raw maxinteger bound, and
+-- checked stores allocate lazily (printing 9 on alm's base-0 default
+-- surface; --compat=lua5.4 prints Lua's 8).
 local function fill()
   local t = {}
   local i = 0

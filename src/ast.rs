@@ -289,3 +289,74 @@ pub fn has_break(stmts: &[Stmt]) -> bool {
     let _ = walk_stmts(&mut f, stmts);
     f.0
 }
+
+/// A same-scope early exit reachable from this block. A `return`
+/// anywhere in the body exits the enclosing function (nested loops do
+/// not stop it); a `break` counts only when this loop owns it (a break
+/// inside a nested while targets that while). A nested function body
+/// owns both of its exits — not descended, like `has_break`.
+pub fn has_early_exit(stmts: &[Stmt]) -> bool {
+    use crate::visit::{Visitor, walk_expr, walk_stmts};
+    use std::convert::Infallible;
+
+    struct EarlyExitFinder {
+        ret: bool,
+        brk: bool,
+        loop_depth: usize,
+    }
+
+    impl Visitor for EarlyExitFinder {
+        type Break = Infallible;
+
+        fn visit_return(
+            &mut self,
+            value: Option<&Expr>,
+            _loc: Loc,
+            _id: NodeId,
+        ) -> Result<(), Self::Break> {
+            self.ret = true;
+            if let Some(e) = value {
+                walk_expr(self, e)?;
+            }
+            Ok(())
+        }
+
+        fn visit_break(&mut self, _loc: Loc, _id: NodeId) -> Result<(), Self::Break> {
+            if self.loop_depth == 0 {
+                self.brk = true;
+            }
+            Ok(())
+        }
+
+        fn visit_while(
+            &mut self,
+            condition: &Expr,
+            body: &[Stmt],
+            _loc: Loc,
+            _id: NodeId,
+        ) -> Result<(), Self::Break> {
+            self.loop_depth += 1;
+            walk_expr(self, condition)?;
+            walk_stmts(self, body)?;
+            self.loop_depth -= 1;
+            Ok(())
+        }
+
+        fn visit_function(
+            &mut self,
+            _params: &[String],
+            _body: &[Stmt],
+            _id: NodeId,
+        ) -> Result<(), Self::Break> {
+            Ok(()) // a nested FnDef owns its breaks and returns
+        }
+    }
+
+    let mut f = EarlyExitFinder {
+        ret: false,
+        brk: false,
+        loop_depth: 0,
+    };
+    let _ = walk_stmts(&mut f, stmts);
+    f.ret || f.brk
+}
