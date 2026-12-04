@@ -1,8 +1,9 @@
 //! The ownership corpus sweep: over the whole corpus the exit-fate
 //! families obey their structural laws, are a pure function of the
-//! source, never panic, and meet the frozen census floors and the
-//! exact family totals (`ownership_pins.rs` holds the per-family
-//! content pins).
+//! source, never panic, and meet the frozen census floors, with the
+//! exact per-file family totals frozen as the snapshot
+//! `tests/census/ownership.txt` (`ownership_pins.rs` holds the
+//! per-family content pins).
 
 mod common;
 
@@ -653,6 +654,11 @@ fn ownership_corpus_sweep() {
     let mut panics: Vec<String> = Vec::new();
     let mut census = Census::default();
     let mut alm = ExitCounts::default();
+    // The exact family census, per analyzed case — the snapshot's
+    // lines. The totals count fact-map keys the shape dump never
+    // renders, so a swap between two cases is red by name here where
+    // a sum would hide it.
+    let mut per_file: BTreeMap<String, ExitCounts> = BTreeMap::new();
     for (name, text) in &corpus {
         match analyze(name.clone(), text.clone()) {
             Outcome::Panicked => panics.push(name.clone()),
@@ -663,7 +669,9 @@ fn ownership_corpus_sweep() {
                 census.boundary_keys += boundary;
                 census.boundary_files += usize::from(boundary > 0);
                 census.add(&facts);
-                alm = alm.add(count_exit_families(&facts));
+                let counts = count_exit_families(&facts);
+                alm = alm.add(counts);
+                per_file.insert(name.clone(), counts);
                 let Outcome::Accepted(_, _, again) = analyze(name.clone(), text.clone()) else {
                     panic!("{name}: the second analysis run did not accept the source")
                 };
@@ -688,16 +696,37 @@ fn ownership_corpus_sweep() {
         panics.join(", ")
     );
     census.check_frozen(analyzed);
-    // Frozen exact family totals over the accepted corpus
-    // (+1 root-exit / do-exit at 14.2 with
-    // len_reserve_default_surface).
-    assert_eq!(alm.stmt_temp, 19, "stmt-temp entries over the corpus");
-    assert_eq!(alm.cond_temp, 2, "cond-temp entries over the corpus");
-    assert_eq!(alm.arm_temp, 4, "arm-temp entries over the corpus");
-    assert_eq!(alm.root_exit, 229, "root-exit frees over the corpus");
-    assert_eq!(alm.ret_path, 10, "ret/break-path frees over the corpus");
-    assert_eq!(alm.ret_keep, 35, "ret-keep frees and keys over the corpus");
-    assert_eq!(alm.arm_split, 2, "arm-split entries over the corpus");
+    // The exact family totals are the snapshot: one line per analyzed
+    // case, eight columns, case-sorted (the BTreeMap's own order).
+    // The column sums stay computed — the sweep prints them — and the
+    // floors above compare against the sums, never the snapshot.
+    let mut snapshot = String::new();
+    for (name, counts) in &per_file {
+        snapshot.push_str(&format!(
+            "{name} {} {} {} {} {} {} {} {}\n",
+            counts.stmt_temp,
+            counts.cond_temp,
+            counts.arm_temp,
+            counts.root_exit,
+            counts.ret_path,
+            counts.ret_keep,
+            counts.arm_split,
+            counts.do_exit
+        ));
+    }
+    eprintln!(
+        "ownership column sums: stmt_temp {} · cond_temp {} · arm_temp {} · root_exit {} \
+         · ret_path {} · ret_keep {} · arm_split {} · do_exit {}",
+        alm.stmt_temp,
+        alm.cond_temp,
+        alm.arm_temp,
+        alm.root_exit,
+        alm.ret_path,
+        alm.ret_keep,
+        alm.arm_split,
+        alm.do_exit
+    );
+    common::check("ownership", &snapshot);
     assert!(
         alm.do_exit <= 400,
         "{} do-exit frees over the corpus — at most 400",

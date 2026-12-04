@@ -5,46 +5,49 @@ mod common;
 
 use std::collections::BTreeMap;
 
-/// The frozen census: (symbol, cases, calls).
-const CENSUS: &[(&str, usize, usize)] = &[
-    ("alm_print_nl", 301, 982),
-    ("alm_tbl_get", 210, 942),
-    ("alm_print_int", 261, 917),
-    ("alm_tbl_set", 203, 771),
-    ("alm_tbl_new", 259, 771),
-    ("alm_tbl_free", 257, 579),
-    ("alm_print_sep", 63, 241),
-    ("alm_tbl_set_row", 63, 176),
-    ("alm_tbl_get_skey", 53, 157),
-    ("alm_tbl_set_skey", 52, 149),
-    ("alm_tbl_reserve", 50, 132),
-    ("alm_tbl_len", 53, 72),
-    ("sys_alloc_count", 79, 185),
-    ("alm_tbl_get_any", 33, 79),
-    ("alm_print_string", 32, 112),
-    ("alm_any_print", 28, 53),
-    ("alm_tbl_set_any", 22, 59),
-    ("alm_any_from_int", 18, 20),
-    ("alm_print_float", 17, 70),
-    ("alm_print_bool", 16, 71),
-    ("alm_tbl_free_except", 14, 18),
-    ("alm_any_from_float", 11, 11),
-    ("alm_tbl_reserve_widened", 11, 18),
-    ("alm_any_from_str", 10, 14),
-    ("alm_div_zero_guard", 9, 21),
-    ("alm_str_key", 8, 16),
-    ("alm_str_concat", 7, 17),
-    ("alm_str_len", 5, 8),
-    ("alm_any_len", 4, 5),
-    ("alm_any_from_bool", 3, 3),
-    ("alm_any_eq", 2, 6),
-    ("alm_assert_guard", 2, 4),
-    ("alm_coro_resume", 1, 1),
-    ("alm_coro_yield", 1, 1),
-    ("alm_error_raise", 1, 1),
-    ("alm_str_tonumber", 1, 1),
-    ("alm_tbl_get_any_skey", 1, 3),
-    ("alm_tbl_set_any_skey", 1, 2),
+/// The frozen symbol law: the runtime symbols the clean locks call in
+/// `@alm_exec`. The first lock to call a name outside this set is an
+/// ABI event — add the name here, with its derivation, alongside the
+/// census receipt.
+const CENSUS_SYMBOLS: &[&str] = &[
+    "alm_any_eq",
+    "alm_any_from_bool",
+    "alm_any_from_float",
+    "alm_any_from_int",
+    "alm_any_from_str",
+    "alm_any_len",
+    "alm_any_print",
+    "alm_assert_guard",
+    "alm_coro_resume",
+    "alm_coro_yield",
+    "alm_div_zero_guard",
+    "alm_error_raise",
+    "alm_print_bool",
+    "alm_print_float",
+    "alm_print_int",
+    "alm_print_nl",
+    "alm_print_sep",
+    "alm_print_string",
+    "alm_str_concat",
+    "alm_str_key",
+    "alm_str_len",
+    "alm_str_tonumber",
+    "alm_tbl_free",
+    "alm_tbl_free_except",
+    "alm_tbl_get",
+    "alm_tbl_get_any",
+    "alm_tbl_get_any_skey",
+    "alm_tbl_get_skey",
+    "alm_tbl_len",
+    "alm_tbl_new",
+    "alm_tbl_reserve",
+    "alm_tbl_reserve_widened",
+    "alm_tbl_set",
+    "alm_tbl_set_any",
+    "alm_tbl_set_any_skey",
+    "alm_tbl_set_row",
+    "alm_tbl_set_skey",
+    "sys_alloc_count",
 ];
 
 #[test]
@@ -117,9 +120,8 @@ fn exe_locks_scope_out_the_main_wrapper() {
 
 #[test]
 fn the_lock_census_is_what_was_measured() {
-    // The trustworthy set: 322 locks minus the nine len-family locks
-    // — len_reserve_default_surface and the promoted fn-orphan case
-    // ride the census below like the rest.
+    // The trustworthy set: the lock-store law's clean locks — the
+    // len-family locks ride their own witness below.
     let clean = common::assert_lock_store_census(&common::lock_names());
 
     let mut total_calls = 0;
@@ -150,29 +152,34 @@ fn the_lock_census_is_what_was_measured() {
         }
     }
 
-    assert_eq!(total_calls, 6_688, "calls");
-    assert_eq!(total_brs, 1_798, "br");
-    assert_eq!(total_rets, 316, "ret ptr");
-    assert_eq!(total_phis, 566, "phi");
-    assert_eq!(total_lines, 9_368, "kept lines");
-    assert_eq!(strregs, 52, ".alm_strreg");
-    assert_eq!(arg_kinds, 316, "@alm_arg_kind");
-    assert_eq!(cases.len(), 38, "the symbol set moved: {cases:?}");
-
-    for (sym, c, n) in CENSUS {
-        assert_eq!(cases.get(*sym).copied().unwrap_or(0), *c, "{sym} cases");
-        assert_eq!(calls.get(*sym).copied().unwrap_or(0), *n, "{sym} calls");
-    }
+    // The ABI law stays typed: the measured symbol set is exactly the
+    // frozen names, named on both failure directions — a count could
+    // not tell a new runtime symbol from a retired one.
+    let added: Vec<String> = cases
+        .keys()
+        .filter(|s| !CENSUS_SYMBOLS.contains(&s.as_str()))
+        .cloned()
+        .collect();
+    let missing: Vec<&str> = CENSUS_SYMBOLS
+        .iter()
+        .copied()
+        .filter(|s| !cases.contains_key(*s))
+        .collect();
     assert!(
-        cases
-            .keys()
-            .all(|s| CENSUS.iter().any(|(n, _, _)| *n == s.as_str())),
-        "extra symbols: {:?}",
-        cases
-            .keys()
-            .filter(|s| !CENSUS.iter().any(|(n, _, _)| *n == s.as_str()))
-            .collect::<Vec<_>>()
+        added.is_empty() && missing.is_empty(),
+        "the lock symbol set moved — an ABI event — added {added:?}, missing {missing:?}"
     );
+
+    // The census is the snapshot: totals, then one row per symbol,
+    // symbol-sorted (the BTreeMap's own order).
+    let mut snapshot = format!(
+        "calls {total_calls}\nbrs {total_brs}\nrets {total_rets}\nphis {total_phis}\n\
+         lines {total_lines}\nstrregs {strregs}\narg_kinds {arg_kinds}\n"
+    );
+    for (sym, n) in &cases {
+        snapshot.push_str(&format!("{sym} {n} {}\n", calls[sym.as_str()]));
+    }
+    common::check("ir_symbols", &snapshot);
 }
 
 #[test]

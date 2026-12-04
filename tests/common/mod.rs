@@ -10,6 +10,7 @@
 
 #![allow(dead_code)]
 
+mod census;
 mod corpus;
 mod emitter;
 mod generator;
@@ -19,6 +20,8 @@ mod pipeline;
 mod skeleton;
 mod xfail;
 
+#[allow(unused_imports)]
+pub use census::check;
 #[allow(unused_imports)]
 pub use corpus::{
     FRONT_REFUSALS, alm_bin, alm_bin_beside_tests, case_path, case_text_of, cases_dir,

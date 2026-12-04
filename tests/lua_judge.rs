@@ -44,8 +44,9 @@
 //!   lane's cap. A case real Lua starts running must be promoted, not
 //!   skipped.
 //! * **skip classes** — panic/negative lanes, XFAIL pins, `-- ARGS:`,
-//!   explicit `-- FLAGS:`, side-effect words, pinless positives.
-//!   Frozen counts, the omni-watch census idiom.
+//!   explicit `-- FLAGS:`, side-effect words, pinless positives —
+//!   named per case in the snapshot `tests/census/judge_classes.txt`
+//!   (the omni-watch census idiom, names not counts).
 //! * **judge divergence / `LUA_SPLITS`** — `lua5.4` and `luajit`
 //!   disagree where both ran clean. The corpus holds exactly one such
 //!   split, and it is catalogued, never skipped: `main_diff` under
@@ -616,30 +617,35 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
     ("zero_trip_row_housing_reserve.lua", Law::CensusIntrinsic),
 ];
 
-// The corpus census, frozen the way the omni watcher freezes its
-// totals — alm's own law, not an aspiration. A class total that moves
-// without its catalog moving fails here with the class named.
-const NOT_POSITIVE: usize = 133;
-const FLAGGED: usize = 43;
-const ARGS_PINNED: usize = 37;
-const PINLESS: usize = 12;
-const XFAIL: usize = 4;
-const SIDE_EFFECT: usize = 1;
+// `JUDGE_DIVERGED` is the classes' one frozen law: the runtimes never
+// split on a judged case — an uncatalogued split is the flag that
+// divides the presets. The other classes are the snapshot
+// `tests/census/judge_classes.txt` — names, grouped by class and
+// sorted within it; a class move names the case twice, where a count
+// said only "the census moved". The catalogs below stay the typed
+// laws for the classes the judge does not arbitrate.
 const JUDGE_DIVERGED: usize = 0;
 
 #[derive(Default)]
 struct Census {
-    not_positive: usize,
-    xfail: usize,
-    args: usize,
-    flagged: usize,
-    side_effect: usize,
-    pinless: usize,
+    /// The judged classes' names, collected as the classification
+    /// assigns them — the snapshot's groups; a count is the length.
+    negative: Vec<String>,
+    panic: Vec<String>,
+    xfail: Vec<String>,
+    args: Vec<String>,
+    flagged: Vec<String>,
+    side_effect: Vec<String>,
+    pinless: Vec<String>,
     outside: usize,
     divergence: usize,
     splits: usize,
     judged_diverged: usize,
-    pass: usize,
+    pass: Vec<String>,
+    /// Judged cases whose both Lua lanes returned — the counter
+    /// against the judge skipping its own work: on a green run it
+    /// equals the judged passes, because a judged pass ran its lanes.
+    lanes_run: usize,
 }
 
 impl Census {
@@ -648,17 +654,18 @@ impl Census {
     /// was skipped (a failure pushed without a class) or counted
     /// twice shows here, never in a class total.
     fn total(&self) -> usize {
-        self.not_positive
-            + self.xfail
-            + self.args
-            + self.flagged
-            + self.side_effect
-            + self.pinless
+        self.negative.len()
+            + self.panic.len()
+            + self.xfail.len()
+            + self.args.len()
+            + self.flagged.len()
+            + self.side_effect.len()
+            + self.pinless.len()
             + self.outside
             + self.divergence
             + self.splits
             + self.judged_diverged
-            + self.pass
+            + self.pass.len()
     }
 }
 
@@ -1004,18 +1011,20 @@ fn judge_the_corpus() {
 
         // The classification order is part of the census: a case with
         // both FLAGS and side-effect words is flagged, not unsafe.
-        if pins.build_fail || pins.panic {
-            census.not_positive += 1;
+        if pins.build_fail {
+            census.negative.push(name.clone());
+        } else if pins.panic {
+            census.panic.push(name.clone());
         } else if pins.xfail {
-            census.xfail += 1;
+            census.xfail.push(name.clone());
         } else if pins.args {
-            census.args += 1;
+            census.args.push(name.clone());
         } else if pins.flags.is_some_and(|f| !f.is_empty()) {
-            census.flagged += 1;
+            census.flagged.push(name.clone());
         } else if SIDE_EFFECT_WORDS.iter().any(|w| text.contains(w)) {
-            census.side_effect += 1;
+            census.side_effect.push(name.clone());
         } else if pins.expect.is_empty() {
-            census.pinless += 1;
+            census.pinless.push(name.clone());
         } else if let Some((entry, law)) = LUA_OUTSIDE.iter().find(|(n, _)| n == name) {
             census.outside += 1;
             verify_outside(entry, *law, &mut failures);
@@ -1075,19 +1084,40 @@ fn judge_the_corpus() {
         "the classification is not a partition: {} cases unclassed or double-classed",
         names.len().abs_diff(counted)
     );
+    // The counter against the judge skipping its own work: a judged
+    // pass that ran no lane is not a pass.
     assert_eq!(
-        census.not_positive, NOT_POSITIVE,
-        "the not-positive census moved ({} vs frozen {NOT_POSITIVE})",
-        census.not_positive
+        census.lanes_run,
+        census.pass.len(),
+        "{} judged case(s) ran both Lua lanes but {} judged passes — a judged \
+         pass that ran no lane is not a pass",
+        census.lanes_run,
+        census.pass.len()
     );
-    assert_eq!(census.xfail, XFAIL, "the xfail census moved");
-    assert_eq!(census.args, ARGS_PINNED, "the ARGS census moved");
-    assert_eq!(census.flagged, FLAGGED, "the flagged census moved");
-    assert_eq!(
-        census.side_effect, SIDE_EFFECT,
-        "the side-effect census moved"
-    );
-    assert_eq!(census.pinless, PINLESS, "the pinless census moved");
+    // The judged classes are the snapshot: names, grouped by class and
+    // sorted within it — a class move names the case twice, where a
+    // count said only "the census moved".
+    let mut snapshot = String::new();
+    for (class, names) in [
+        ("negative", &census.negative),
+        ("panic", &census.panic),
+        ("xfail", &census.xfail),
+        ("args", &census.args),
+        ("flagged", &census.flagged),
+        ("side_effect", &census.side_effect),
+        ("pinless", &census.pinless),
+        ("judged_pass", &census.pass),
+    ] {
+        snapshot.push_str(class);
+        snapshot.push('\n');
+        let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+        sorted.sort();
+        for name in sorted {
+            snapshot.push_str(name);
+            snapshot.push('\n');
+        }
+    }
+    common::check("judge_classes", &snapshot);
     assert_eq!(
         census.outside,
         LUA_OUTSIDE.len(),
@@ -1130,6 +1160,9 @@ fn judge_case(
 ) {
     let a = lua_lane("lua5.4", path);
     let b = lua_lane("luajit", path);
+    // The counter against the judge skipping its own work: bumped only
+    // now, after both Lua lanes returned.
+    census.lanes_run += 1;
     if a.refused() || b.refused() {
         let why = if a.refused() { &a.why } else { &b.why };
         failures.push(format!(
@@ -1160,7 +1193,7 @@ fn judge_case(
         }
     };
     match judge(&lua54, &luajit, &alm_out) {
-        Verdict::Pass => census.pass += 1,
+        Verdict::Pass => census.pass.push(name.to_string()),
         Verdict::JudgeDiverged { .. } => unreachable!("the split was counted above"),
         Verdict::Mismatch { lua, alm: got } => failures.push(format!(
             "[mismatch] {name} — alm diverges from agreed Lua: {} — \

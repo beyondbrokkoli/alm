@@ -29,9 +29,11 @@
 //!    signal.
 //! 3. **No hard trip, per file** — orphan-burial 0, chain-freeze 0.
 //! 4. **The frozen census** — the corpus totals are alm's
-//!    own: 0 / 3 / 0 (the three root-drags all in the canary) and the
-//!    events total below. ROOT-DRAG is soft and expected: it is
-//!    asserted at its frozen count, never zero.
+//!    own: 0 / 3 / 0 (the three root-drags all in the canary), the
+//!    canary's own event count below, and the per-file events frozen
+//!    as the snapshot `tests/census/omni_events.txt`. ROOT-DRAG is
+//!    soft and expected: it is asserted at its frozen count, never
+//!    zero.
 //!
 //! `--dump-shape` exits 1 on a refusal by design — 124 corpus files —
 //! so the law asserts "status unchanged across configurations", never
@@ -51,9 +53,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// the file the liveness assertion reads.
 const CANARY: &str = "fn_defcollection_order.lua";
 
-/// alm's census over the corpus of record: the frozen totals are
-/// alm's own law.
-const ALM_EVENTS: u64 = 12_296;
+/// The canary's own event count — the case-named anchor: a watcher
+/// that stopped firing is caught here by name, on the one file that
+/// never changes. Measured once, 12-04, with its derivation:
+/// `ALM_OMNI=1 target/release/alm --dump-shape
+/// --module-root=cases/modules cases/fn_defcollection_order.lua 2>&1 |
+/// grep '\[omni\] events'` → `events: 18`.
+const CANARY_EVENTS: u64 = 18;
 const ALM_DRAGS: u64 = 3;
 
 const HEADER: &str = "[omni] ══ omni report ══";
@@ -347,6 +353,9 @@ fn omni_watcher_observes_without_touching() {
     let mut alm_events = 0u64;
     let mut drag_files = Vec::new();
     let mut reports = 0usize;
+    // The events census, per file that printed a report — the snapshot
+    // names the file, where a total could not.
+    let mut per_file: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
     let mut statuses = std::collections::BTreeMap::new();
     let mut at_cap = 0usize;
 
@@ -415,6 +424,7 @@ fn omni_watcher_observes_without_touching() {
         }
         if printed_b {
             reports += 1;
+            per_file.insert(name.clone(), rb.events);
         }
         if rb.events >= 4096 {
             at_cap += 1;
@@ -444,10 +454,19 @@ fn omni_watcher_observes_without_touching() {
         [CANARY.to_string()],
         "the root-drags are not all the canary's"
     );
+    let canary_events = per_file.get(CANARY).copied().unwrap_or(0);
     assert_eq!(
-        alm_events, ALM_EVENTS,
-        "alm's events total moved off the pre-registered census"
+        canary_events, CANARY_EVENTS,
+        "the canary {CANARY} measured {canary_events} events, not the frozen \
+         {CANARY_EVENTS} — a watcher that stopped firing is named here"
     );
+    // The events census is the snapshot: one line per file that
+    // printed a report, case-sorted (the BTreeMap's own order).
+    let mut snapshot = String::new();
+    for (name, events) in &per_file {
+        snapshot.push_str(&format!("{name} {events}\n"));
+    }
+    common::check("omni_events", &snapshot);
 
     eprintln!(
         "omni: {} files · 3 runs each · events {} · orphan-burial {} \

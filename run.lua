@@ -80,7 +80,10 @@ the open leases — a `known_lease/*` pin whose defect is still there —
 from the markers the lease helper leaves under target/leases/ while
 the cargo-test leg runs; when that leg did not run (--no-test,
 --quick, or a name filter) it reads `leases ? (unchecked)`, never a
-number the run did not measure. Failures and action-needed notices
+number the run did not measure. The summary's `census N uncommitted
+(tests/census/)` segment — computed from git, never typed, gone on a
+clean tree — means a census snapshot moved in this tree and its diff
+is owed a derivation in the LOG entry. Failures and action-needed notices
 print one line each as they happen; exit nonzero on any unexpected
 failure (xfail envelopes don't fail the run).
 
@@ -945,6 +948,23 @@ if leases then
     table.insert(tail, string.format("leases %d (target/leases/)", #leases))
 else
     table.insert(tail, "leases ? (unchecked)")
+end
+-- I-38b: the census receipts. A snapshot under tests/census/ that git
+-- sees as new or modified means a census moved in this tree and its
+-- diff is owed a derivation in the LOG entry — computed, never typed;
+-- gone on a clean tree. --relock exits before any summary, and an
+-- external corpus is not this tree's census.
+if not CASES_OVERRIDE then
+    local p = io.popen(
+        "git status --porcelain --untracked-files=all tests/census 2>/dev/null")
+    local uncommitted = 0
+    if p then
+        for _ in p:lines() do uncommitted = uncommitted + 1 end
+        p:close()
+    end
+    if uncommitted > 0 then
+        table.insert(tail, string.format("census %d uncommitted (tests/census/)", uncommitted))
+    end
 end
 if #xpass > 0 then table.insert(parts, string.format("%d xpass flip-ready", #xpass)) end
 print(c(GREEN, "  ALL GREEN — " .. table.concat(parts, " · ")))
