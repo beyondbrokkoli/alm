@@ -31,7 +31,15 @@ XFAIL pin    -- XFAIL: <reason> marks a case whose gate failures are
              -- ARGS:, -- XFAIL:). Runtime-aspirational only: an xfail
              positive must compile today (relock aborts otherwise); a
              guard that should reject a compile rides the negative
-             lane, where xfail means "the guard does not fire yet".
+             lane, where xfail means "the guard does not fire yet". A
+             program that must fail to assemble is a negative-lane
+             case — `-- EXPECT_BUILD_FAIL:` carrying alm's wrapper
+             line `alm driver error: Clang failed to assemble and
+             link the` (never Clang's own wording, which tracks the
+             installed toolchain) and no `-- XFAIL:`; it is green
+             today and goes red with `the guard is gone` when the
+             emitter is fixed. No case rides it now: its only
+             candidates were B4 and B5a–c, both fixed by 33 and I-35.
 Failures     every gate failure prints one specific line and archives
              the evidence (stdout, stderr, IR, lock diff, want/got)
              under target/failures/<case>.<lane>/ — the console never
@@ -91,8 +99,8 @@ Census note  the triad counts judged cases: pos+neg+panic. The relock's
              "N locks" counts lockable cases: every positive — the
              enveloped xfail positives included — plus every panic
              case; the negatives are compile refusals and are never
-             locked. So pos + xfail + panic = the lock store (322
-             today), and the two counts never disagree. The lock
+             locked. So pos + xfail + panic = the lock store, and
+             the two counts never disagree. The lock
              denominator states its skips: `+N abort-xfails` are locks
              the run died before comparing (held by the ll_locks test
              binary when the cargo test leg ran — `, unchecked` when it

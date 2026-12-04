@@ -1,4 +1,4 @@
-//! The IR goldens: the 322 locked cases — lowered with the case's own
+//! The IR goldens: the locked cases — lowered with the case's own
 //! flags, rendered, and compared against `tests/goldens/ir/<name>.ir`.
 //! `ALM_BLESS=1` writes the missing or moved files (the one-time
 //! blessing is the only write); a red run names every differing file,

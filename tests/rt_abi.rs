@@ -9,7 +9,7 @@
 //!    (the registry's `CORO`); the pin checks that exception's
 //!    precondition too, so nothing else can hide in it —
 //!
-//! over the 322 locked cases; plus the string-literal law that `declare `
+//! over the locked cases; plus the string-literal law that `declare `
 //! text lives in the registry alone. (The code-level single-site seams
 //! live in `tests/seam_pins.rs`.)
 

@@ -1,6 +1,6 @@
 //! The lock test — the first place a mismatch can only be the emitter
 //! or the debug facts the lowerer mints: every emitted `.ll` equals
-//! its lock byte for byte, the 313 clean locks and the nine
+//! its lock byte for byte, the clean locks and the nine
 //! len-family locks alike, all against the frozen lock files.
 //!
 //! One normalization, on both sides (`common::normalize_lock_ir`, the
@@ -69,7 +69,7 @@ fn assert_byte_equal(name: &str, got: &str, want: &str) {
 
 #[test]
 fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
-    // The trustworthy set: 322 locks minus the nine len-family locks,
+    // The trustworthy set: the lock store minus the nine len-family locks,
     // len_reserve_default_surface's included — its case lives in alm's
     // corpus and its lock is verified like the rest.
     let names = common::assert_lock_store_census(&lock_names());
