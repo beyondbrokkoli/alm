@@ -297,33 +297,26 @@ pub fn has_break(stmts: &[Stmt]) -> bool {
 /// owns both of its exits — not descended, like `has_break`.
 pub fn has_early_exit(stmts: &[Stmt]) -> bool {
     use crate::visit::{Visitor, walk_expr, walk_stmts};
-    use std::convert::Infallible;
 
     struct EarlyExitFinder {
-        ret: bool,
-        brk: bool,
         loop_depth: usize,
     }
 
     impl Visitor for EarlyExitFinder {
-        type Break = Infallible;
+        type Break = ();
 
         fn visit_return(
             &mut self,
-            value: Option<&Expr>,
+            _value: Option<&Expr>,
             _loc: Loc,
             _id: NodeId,
         ) -> Result<(), Self::Break> {
-            self.ret = true;
-            if let Some(e) = value {
-                walk_expr(self, e)?;
-            }
-            Ok(())
+            Err(())
         }
 
         fn visit_break(&mut self, _loc: Loc, _id: NodeId) -> Result<(), Self::Break> {
             if self.loop_depth == 0 {
-                self.brk = true;
+                return Err(());
             }
             Ok(())
         }
@@ -352,11 +345,6 @@ pub fn has_early_exit(stmts: &[Stmt]) -> bool {
         }
     }
 
-    let mut f = EarlyExitFinder {
-        ret: false,
-        brk: false,
-        loop_depth: 0,
-    };
-    let _ = walk_stmts(&mut f, stmts);
-    f.ret || f.brk
+    let mut f = EarlyExitFinder { loop_depth: 0 };
+    walk_stmts(&mut f, stmts).is_err()
 }

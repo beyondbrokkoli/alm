@@ -617,7 +617,7 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
 // The corpus census, frozen the way the omni watcher freezes its
 // totals — alm's own law, not an aspiration. A class total that moves
 // without its catalog moving fails here with the class named.
-const NOT_POSITIVE: usize = 132;
+const NOT_POSITIVE: usize = 133;
 const FLAGGED: usize = 43;
 const ARGS_PINNED: usize = 37;
 const PINLESS: usize = 12;

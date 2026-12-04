@@ -146,6 +146,24 @@ fn early_exit_catches_return_at_any_loop_depth_and_stops_at_fn() {
         loc: at(),
         id: NodeId::mint(),
     }]));
+    // A break at loop_depth == 0 counts, including after a nested while
+    // (pinning that loop_depth decrements on exit from the inner loop).
+    assert!(has_early_exit(&[Stmt::Break {
+        loc: at(),
+        id: NodeId::mint(),
+    }]));
+    assert!(has_early_exit(&[
+        Stmt::While {
+            condition: cond.clone(),
+            body: vec![assign_i()],
+            loc: at(),
+            id: NodeId::mint(),
+        },
+        Stmt::Break {
+            loc: at(),
+            id: NodeId::mint(),
+        },
+    ]));
     // A break inside a nested while still binds to the inner loop, not the outer one.
     assert!(!has_early_exit(&[Stmt::While {
         condition: cond,
