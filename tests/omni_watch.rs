@@ -53,7 +53,7 @@ const CANARY: &str = "fn_defcollection_order.lua";
 
 /// alm's census over the corpus of record: the frozen totals are
 /// alm's own law.
-const ALM_EVENTS: u64 = 12_277;
+const ALM_EVENTS: u64 = 12_296;
 const ALM_DRAGS: u64 = 3;
 
 const HEADER: &str = "[omni] ══ omni report ══";

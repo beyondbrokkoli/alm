@@ -98,9 +98,11 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                 Instr::StrKeyConst { target, val } => {
                     code.push_str(&format!("  %v{} = add i64 0, {}\n", target.id, val))
                 }
-                Instr::LoadFloat { target, val } => {
-                    code.push_str(&format!("  %v{} = fadd double 0.0, {:?}\n", target.id, val))
-                }
+                Instr::LoadFloat { target, val } => code.push_str(&format!(
+                    "  %v{} = fadd double 0.0, {}\n",
+                    target.id,
+                    spell_double(*val)
+                )),
                 Instr::LoadBool { target, val } => code.push_str(&format!(
                     "  %v{} = or i1 0, {}\n",
                     target.id,
@@ -674,4 +676,78 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
     );
     assert_labels_closed(&ir);
     Ok(ir)
+}
+
+/// The LLVM IR spelling of a double constant — the one law the
+/// backend's `LoadFloat` emits and the test-side emitter mirrors.
+/// LLVM accepts a decimal double only when it does not look like an
+/// integer: `1.0e-7`, `1.7976931348623157e308` and `1.0e16` assemble,
+/// `1e-7`, `1e308` and `1e16` do not (`error: integer/byte constant must
+/// have integer/byte type`), and `inf`/`NaN` are not value tokens at
+/// all. Rust's `{:?}` emits exactly the rejected forms — an
+/// integer-looking significand for |x| < 1e-5-ish and ≥ 1e16, the bare
+/// word for the non-finite values. So a finite value keeps its shortest
+/// round-trip spelling with `.0` inserted before a bare exponent, and a
+/// non-finite value is spelled as its exact bit pattern. Every spelling
+/// that assembled before is byte-identical here.
+pub fn spell_double(val: f64) -> String {
+    if val.is_nan() {
+        return "0x7FF8000000000000".to_string();
+    }
+    if val.is_infinite() {
+        return if val.is_sign_positive() {
+            "0x7FF0000000000000".to_string()
+        } else {
+            "0xFFF0000000000000".to_string()
+        };
+    }
+    let mut s = format!("{val:?}");
+    // Rust's exponent form carries no dot: `1e-7`, `1e308`, `-1e16`.
+    if let Some(at) = s.find('e')
+        && !s.contains('.')
+    {
+        s.insert_str(at, ".0");
+    }
+    s
+}
+
+#[cfg(test)]
+mod spell_tests {
+    use super::spell_double;
+
+    #[test]
+    fn finite_spellings_carry_a_dot_and_round_trip() {
+        for (val, want) in [
+            (0.0, "0.0"),
+            (-0.0, "-0.0"),
+            (1.5, "1.5"),
+            (98.6, "98.6"),
+            (100.0, "100.0"),
+            (1000000000000000.0, "1000000000000000.0"),
+            // The three shapes Clang rejected as integer-looking.
+            (1e-7, "1.0e-7"),
+            (1e16, "1.0e16"),
+            (1e308, "1.0e308"),
+            (-1e-7, "-1.0e-7"),
+            // The shortest round-trip digits are kept: a dot was already
+            // there, nothing is inserted.
+            (f64::MAX, "1.7976931348623157e308"),
+            (f64::MIN_POSITIVE, "2.2250738585072014e-308"),
+        ] {
+            let s = spell_double(val);
+            assert_eq!(s, want, "{val:e}");
+            assert!(
+                s.contains('.'),
+                "a finite spelling must not look like an integer: {s}"
+            );
+            assert_eq!(s.parse::<f64>(), Ok(val), "{s} must round-trip");
+        }
+    }
+
+    #[test]
+    fn non_finite_spellings_are_their_bit_pattern() {
+        assert_eq!(spell_double(f64::INFINITY), "0x7FF0000000000000");
+        assert_eq!(spell_double(f64::NEG_INFINITY), "0xFFF0000000000000");
+        assert_eq!(spell_double(f64::NAN), "0x7FF8000000000000");
+    }
 }

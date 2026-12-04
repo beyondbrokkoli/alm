@@ -14,10 +14,16 @@
 //!
 //! Why leases here instead of corpus `-- XFAIL:` cases today:
 //! `reset.lua` aborts lockdown on any positive case that fails Clang
-//! assembly (the `table-free-except-n` arm and the float-literal
-//! arms), and adding runtime-failing corpus cases moves `LOCK_CENSUS`
-//! plus five census files and `lock/.origin` before the surface policy
-//! for math edge cases is decided.
+//! assembly (the `table-free-except-n` arm), and adding runtime-failing
+//! corpus cases moves `LOCK_CENSUS` plus five census files and
+//! `lock/.origin` before the surface policy for math edge cases is
+//! decided.
+//!
+//! Four leases stand. The three float-literal ones
+//! (`float-literal-unspellable-{small,max,overflow}`) were retired when
+//! `backend::spell_double` landed: that law is a corpus case now,
+//! `cases/float_literal_extremes.lua`, judged against both Lua
+//! runtimes.
 
 mod common;
 
@@ -188,102 +194,4 @@ print(a[0], b[0])
         );
         assert_eq!(lines, vec!["3\t4".to_string()]);
     });
-}
-
-/// One float-literal shape the backend cannot spell, and the output a
-/// working build prints. `want` is `Some` only where the rendering is
-/// not itself an open question: the values were measured in a scratch
-/// build carrying a correct speller, and the runtime renders floats
-/// with Rust's `Display`.
-struct Unspellable {
-    name: &'static str,
-    literal: String,
-    /// The exact expected line, or `None` where only "it assembles and
-    /// prints one non-empty line" is this lease's business (the `max`
-    /// shape's rendering is the float-formatting gap `AUDIT.md` §7
-    /// already catalogues — not this lease's to pin).
-    want: Option<&'static str>,
-}
-
-/// `src/backend/mod.rs` (`Instr::LoadFloat`): formats `f64` via Rust's
-/// `{val:?}`, which is not LLVM IR constant syntax for every value the
-/// lexer accepts (`[0-9]+\\.[0-9]+` parses to any finite or infinite
-/// `f64`). The rule, measured against Clang: a double constant must
-/// not look like an integer — `1.0e-7` and `1.7976931348623157e308`
-/// assemble, `1e-7` and `1e308` do not (`error: integer/byte constant
-/// must have integer/byte type`), and `inf` is not a value token
-/// (`error: expected value token`). Three shapes fail to assemble.
-fn unspellable_float_literals() -> Vec<Unspellable> {
-    let nines = |n: usize| "9".repeat(n);
-    vec![
-        // Rust Debug prints `1e-7`: an integer-looking significand.
-        Unspellable {
-            name: "small",
-            literal: "0.0000001".to_string(),
-            want: Some("0.0000001"),
-        },
-        // A finite literal at the top of the range prints `1e308` — the
-        // same integer-looking significand. The fixed build assembles
-        // it and prints a 309-digit decimal; that rendering is not this
-        // lease's to pin.
-        Unspellable {
-            name: "max",
-            literal: format!("{}.0", nines(308)),
-            want: None,
-        },
-        // An overflowing literal is `f64::INFINITY`, printed `inf`.
-        Unspellable {
-            name: "overflow",
-            literal: format!("{}.0", nines(310)),
-            want: Some("inf"),
-        },
-    ]
-}
-
-fn lease_float_literal_unspellable(lit: &Unspellable) {
-    let source = format!("print({} + 0.0)\n", lit.literal);
-    let ir = dump_llvm(&format!("float_{}_ir", lit.name), &source);
-    let ir_stderr = String::from_utf8_lossy(&ir.stderr);
-    assert!(
-        ir.status.success(),
-        "precondition: --dump-llvm must still reach the backend for shape {:?} — \
-         retire this lease if the lexer now refuses the literal: {ir_stderr}",
-        lit.name
-    );
-
-    let out = compile_and_run(&format!("float_{}_run", lit.name), &source);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let lines = stdout_lines(&out);
-    let literal = lit.literal.clone();
-    let want = lit.want.map(str::to_string);
-    let name = lit.name;
-    xfail(&format!("float-literal-unspellable-{name}"), move || {
-        assert!(
-            out.status.success(),
-            "literal {literal} must assemble and run cleanly: {stderr}"
-        );
-        assert!(
-            !stderr.contains("alm leak error:"),
-            "the fixed build leaked: {stderr}"
-        );
-        match &want {
-            Some(want) => assert_eq!(lines, vec![want.clone()], "the loaded value"),
-            None => assert_eq!(lines.len(), 1, "one printed line for shape {name}"),
-        }
-    });
-}
-
-#[test]
-fn lease_float_literal_small_unspellable() {
-    lease_float_literal_unspellable(&unspellable_float_literals()[0]);
-}
-
-#[test]
-fn lease_float_literal_max_unspellable() {
-    lease_float_literal_unspellable(&unspellable_float_literals()[1]);
-}
-
-#[test]
-fn lease_float_literal_overflow_unspellable() {
-    lease_float_literal_unspellable(&unspellable_float_literals()[2]);
 }

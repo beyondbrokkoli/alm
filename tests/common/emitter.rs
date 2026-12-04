@@ -154,7 +154,13 @@ fn collect_facts(program: &IrProgram, where_: &str) -> IrFacts {
                     facts.literals.insert(target.id, val.to_string());
                 }
                 Instr::LoadFloat { target, val } => {
-                    facts.literals.insert(target.id, format!("{val:?}"));
+                    // X is the backend's own spelling (`spell_double`):
+                    // the literal the reader folds out of the .ll is the
+                    // token the backend wrote, so the mirror writes the
+                    // same token rather than a second formatter.
+                    facts
+                        .literals
+                        .insert(target.id, alm::backend::spell_double(*val));
                 }
                 Instr::LoadBool { target, val } => {
                     facts

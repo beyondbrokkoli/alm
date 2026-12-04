@@ -7,13 +7,13 @@ use std::collections::BTreeMap;
 
 /// The frozen census: (symbol, cases, calls).
 const CENSUS: &[(&str, usize, usize)] = &[
-    ("alm_print_nl", 300, 979),
+    ("alm_print_nl", 301, 982),
     ("alm_tbl_get", 210, 942),
     ("alm_print_int", 261, 917),
     ("alm_tbl_set", 203, 771),
     ("alm_tbl_new", 259, 771),
     ("alm_tbl_free", 257, 579),
-    ("alm_print_sep", 62, 238),
+    ("alm_print_sep", 63, 241),
     ("alm_tbl_set_row", 63, 176),
     ("alm_tbl_get_skey", 53, 157),
     ("alm_tbl_set_skey", 52, 149),
@@ -26,7 +26,7 @@ const CENSUS: &[(&str, usize, usize)] = &[
     ("alm_tbl_set_any", 22, 59),
     ("alm_any_from_int", 18, 20),
     ("alm_print_float", 17, 70),
-    ("alm_print_bool", 15, 65),
+    ("alm_print_bool", 16, 71),
     ("alm_tbl_free_except", 14, 18),
     ("alm_any_from_float", 11, 11),
     ("alm_tbl_reserve_widened", 11, 18),
@@ -150,13 +150,13 @@ fn the_lock_census_is_what_was_measured() {
         }
     }
 
-    assert_eq!(total_calls, 6_676, "calls");
-    assert_eq!(total_brs, 1_797, "br");
-    assert_eq!(total_rets, 315, "ret ptr");
+    assert_eq!(total_calls, 6_688, "calls");
+    assert_eq!(total_brs, 1_798, "br");
+    assert_eq!(total_rets, 316, "ret ptr");
     assert_eq!(total_phis, 566, "phi");
-    assert_eq!(total_lines, 9_354, "kept lines");
+    assert_eq!(total_lines, 9_368, "kept lines");
     assert_eq!(strregs, 52, ".alm_strreg");
-    assert_eq!(arg_kinds, 315, "@alm_arg_kind");
+    assert_eq!(arg_kinds, 316, "@alm_arg_kind");
     assert_eq!(cases.len(), 38, "the symbol set moved: {cases:?}");
 
     for (sym, c, n) in CENSUS {

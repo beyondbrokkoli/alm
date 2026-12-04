@@ -623,7 +623,7 @@ const ARGS_PINNED: usize = 37;
 const PINLESS: usize = 12;
 const XFAIL: usize = 4;
 const SIDE_EFFECT: usize = 1;
-const JUDGED_PASS: usize = 102;
+const JUDGED_PASS: usize = 103;
 const JUDGE_DIVERGED: usize = 0;
 
 #[derive(Default)]
