@@ -4,19 +4,19 @@
 
 use std::collections::BTreeMap;
 
-/// The strict allowlist, measured: 48 entries = the 38 symbols the
-/// clean locks call inside `@alm_exec` (the frozen `CENSUS` in
-/// `ir_skeleton.rs`) + 10 forward allowances. Six are referenced by
-/// no lock at all (`alm_ffi_load`, `alm_ffi_arg_kind`, `alm_ffi_call`,
-/// `alm_tbl_free_except_n`, `alm_tbl_set_row_skey`, `sys_exec_count`);
-/// three coroutine symbols are declared as a family by the two async
-/// locks but never called (`alm_coro_close`, `alm_coro_create`,
-/// `alm_coro_status`); one is called only by the len-family locks
-/// (`alm_tbl_border_set`). The allowances are harmless: the census
-/// test is exact and bidirectional (`cases.len() == 38` plus a
-/// no-extra-symbols check), so a new called symbol fails it whichever
-/// list it is on. A clean lock's calls must all be in this set; the
-/// lenient reader is the stale-lock witness's exception.
+/// The strict allowlist: the symbols the clean locks call inside
+/// `@alm_exec` (the frozen `CENSUS` in `ir_skeleton.rs`) plus the
+/// forward allowances. Some are referenced by no lock at all
+/// (`alm_ffi_load`, `alm_ffi_arg_kind`, `alm_ffi_call`,
+/// `alm_tbl_set_row_skey`, `sys_exec_count`); three coroutine symbols
+/// are declared as a family by the two async locks but never called
+/// (`alm_coro_close`, `alm_coro_create`, `alm_coro_status`); one is
+/// called only by the len-family locks (`alm_tbl_border_set`). The
+/// allowances are harmless: the census test is exact and bidirectional
+/// (set equality both ways, named on failure), so a new called symbol
+/// fails it whichever list it is on. A clean lock's calls must all be
+/// in this set; the lenient reader is the stale-lock witness's
+/// exception.
 pub(super) const SKELETON_SYMBOLS: &[&str] = &[
     "alm_any_eq",
     "alm_any_from_bool",
@@ -123,6 +123,7 @@ struct Ctx<'a> {
     loads: &'a [Load],
     zexts: &'a [Zext],
     icmp_ne: &'a BTreeMap<String, String>,
+    kf_slots: &'a BTreeMap<String, (String, usize)>,
 }
 
 pub(super) fn ll_skeleton_mode(text: &str, lenient: bool) -> Skeleton {
@@ -139,6 +140,7 @@ pub(super) fn ll_skeleton_mode(text: &str, lenient: bool) -> Skeleton {
     let mut loads: Vec<Load> = Vec::new();
     let mut zexts: Vec<Zext> = Vec::new();
     let mut icmp_ne: BTreeMap<String, String> = BTreeMap::new();
+    let mut kf_slots: BTreeMap<String, (String, usize)> = BTreeMap::new();
 
     for (idx, raw) in body.iter().enumerate() {
         let line = strip_meta(raw.trim());
@@ -169,8 +171,18 @@ pub(super) fn ll_skeleton_mode(text: &str, lenient: bool) -> Skeleton {
             if let Some(src) = icmp_ne_def(rhs) {
                 icmp_ne.insert(src.to_string(), lhs.to_string());
             }
+            if is_kf_slot(lhs) {
+                if let Some((base, i)) = gep_slot_def(rhs) {
+                    kf_slots.insert(lhs.to_string(), (base.to_string(), i));
+                }
+            }
         }
         if let Some((value, slot)) = store_parts(line) {
+            if is_kf_slot(slot) && !kf_slots.contains_key(slot) {
+                panic!(
+                    "store into %kf slot {slot} with no recorded GEP in @alm_exec at body line {idx}: {raw}"
+                );
+            }
             stores.push(Store {
                 slot: slot.to_string(),
                 value: value.to_string(),
@@ -185,6 +197,7 @@ pub(super) fn ll_skeleton_mode(text: &str, lenient: bool) -> Skeleton {
         loads: &loads,
         zexts: &zexts,
         icmp_ne: &icmp_ne,
+        kf_slots: &kf_slots,
     };
 
     for (idx, raw) in body.iter().enumerate() {
@@ -437,6 +450,42 @@ fn load_slot(rhs: &str) -> Option<&str> {
     Some(slot.split(',').next()?.trim())
 }
 
+/// The 2+-keep `TableFreeExcept` slot name: `%kf<f>.s<i>`. The suffix
+/// keeps the string-table's `%ts*.slot` GEPs — same instruction shape,
+/// different base — out of the slot map.
+fn is_kf_slot(slot: &str) -> bool {
+    let Some((base, idx)) = slot.split_once('.') else {
+        return false;
+    };
+    let Some(f) = base.strip_prefix("%kf") else {
+        return false;
+    };
+    if f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let Some(i) = idx.strip_prefix('s') else {
+        return false;
+    };
+    !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The slot GEP the fixed 2+-keep emission writes before each store:
+/// `%kfN.sI = getelementptr inbounds [N x ptr], ptr %kfN, i64 0, i64 I`
+/// — the slot's base and index, never guessed.
+fn gep_slot_def(rhs: &str) -> Option<(&str, usize)> {
+    let rest = rhs.strip_prefix("getelementptr inbounds ")?;
+    let (_, tail) = rest.split_once(", ptr ")?;
+    let mut parts = tail.split(", ");
+    let base = parts.next()?.trim();
+    let zero = parts.next()?;
+    let index = parts.next()?;
+    if zero != "i64 0" || !index.starts_with("i64 ") {
+        return None;
+    }
+    let i = index["i64 ".len()..].trim().parse::<usize>().ok()?;
+    Some((base, i))
+}
+
 fn store_parts(line: &str) -> Option<(&str, &str)> {
     let rest = line.strip_prefix("store ")?;
     let (value_ty, slot) = rest.split_once(", ptr ")?;
@@ -618,8 +667,25 @@ fn resolve_value(value: &str, idx: usize, ctx: &Ctx<'_>) -> Vec<String> {
             }
         }
         if value.starts_with("%kf") {
+            // The 2+-keep `TableFreeExcept`: the kept rows ride a slot
+            // array whose addresses the GEPs mint (`%kfN.sI`). Take the
+            // stores into the base's slots ordered by index — the
+            // emitter writes in order, the reader must not depend on
+            // it.
+            let mut slots: Vec<(usize, &Store)> = ctx
+                .stores
+                .iter()
+                .filter(|s| s.idx < idx)
+                .filter_map(|s| {
+                    ctx.kf_slots
+                        .get(&s.slot)
+                        .filter(|(base, _)| base.as_str() == value)
+                        .map(|&(_, i)| (i, s))
+                })
+                .collect();
+            slots.sort_by_key(|(i, _)| *i);
             let mut out = Vec::new();
-            for store in ctx.stores.iter().filter(|s| s.slot == value && s.idx < idx) {
+            for (_, store) in slots {
                 out.extend(resolve_value(&store.value, store.idx, ctx));
             }
             return out;

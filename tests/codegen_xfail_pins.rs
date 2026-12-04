@@ -12,14 +12,7 @@
 //! candidate fix applied in a scratch build turned exactly its own
 //! lease red with the "defect is fixed" message.
 //!
-//! Why leases here instead of corpus `-- XFAIL:` cases today:
-//! `reset.lua` aborts lockdown on any positive case that fails Clang
-//! assembly (the `table-free-except-n` arm), and adding runtime-failing
-//! corpus cases moves `LOCK_CENSUS` plus five census files and
-//! `lock/.origin` before the surface policy for math edge cases is
-//! decided.
-//!
-//! Four leases stand. The three float-literal ones
+//! Three leases stand. The three float-literal ones
 //! (`float-literal-unspellable-{small,max,overflow}`) were retired when
 //! `backend::spell_double` landed: that law is a corpus case now,
 //! `cases/float_literal_extremes.lua`, judged against both Lua
@@ -54,10 +47,6 @@ fn run_alm(tag: &str, args: &[&str], source: &str) -> Output {
 
 fn compile_and_run(tag: &str, source: &str) -> Output {
     run_alm(tag, &["-o", "libalm_out.so"], source)
-}
-
-fn dump_llvm(tag: &str, source: &str) -> Output {
-    run_alm(tag, &["--dump-llvm"], source)
 }
 
 fn stdout_lines(out: &Output) -> Vec<String> {
@@ -149,49 +138,5 @@ fn lease_float_neg_zero_fsub() {
             vec!["-inf".to_string()],
             "unary negation of 0.0 must produce -0.0"
         );
-    });
-}
-
-/// `src/backend/mod.rs` (`Instr::TableFreeExcept`, `keeps.len() >= 2`):
-/// emits `store ptr %v{k}, ptr %kf{f}, i64 {i}` without a GEP, which
-/// Clang rejects (`error: expected metadata or 'align'`). Note: when
-/// fixed to emit GEP + store, `tests/common/skeleton.rs`'s `%kfN`
-/// resolver must follow the GEP slots too.
-#[test]
-fn lease_table_free_except_n_invalid_store() {
-    let source = "\
-local a = {1}
-local b = {2}
-do
-  local t = { {3}, {4} }
-  a = t[0]
-  b = t[1]
-end
-print(a[0], b[0])
-";
-    let ir = dump_llvm("tfe_n_ir", source);
-    let ir_stderr = String::from_utf8_lossy(&ir.stderr);
-    assert!(
-        ir.status.success(),
-        "precondition: --dump-llvm must still lower the 2-keep path: {ir_stderr}"
-    );
-    assert!(
-        String::from_utf8_lossy(&ir.stdout).contains("@alm_tbl_free_except_n("),
-        "precondition: the witness must still emit @alm_tbl_free_except_n"
-    );
-
-    let out = compile_and_run("tfe_n_run", source);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let lines = stdout_lines(&out);
-    xfail("table-free-except-n-invalid-store", move || {
-        assert!(
-            out.status.success(),
-            "the 2-keep TableFreeExcept must assemble and run cleanly: {stderr}"
-        );
-        assert!(
-            !stderr.contains("alm leak error:"),
-            "the fixed build leaked: {stderr}"
-        );
-        assert_eq!(lines, vec!["3\t4".to_string()]);
     });
 }

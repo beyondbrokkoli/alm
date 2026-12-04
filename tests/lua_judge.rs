@@ -560,6 +560,7 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
     ),
     ("fixed_math_canary.lua", Law::FloorDiv),
     ("fn_sugar_dotns.lua", Law::DottedSugar),
+    ("free_except_two_keeps.lua", Law::BaseZeroRow),
     (
         "guard_offset_cross_iteration_alias_frees.lua",
         Law::BaseZeroRow,

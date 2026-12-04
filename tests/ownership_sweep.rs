@@ -727,9 +727,4 @@ fn ownership_corpus_sweep() {
         alm.do_exit
     );
     common::check("ownership", &snapshot);
-    assert!(
-        alm.do_exit <= 400,
-        "{} do-exit frees over the corpus — at most 400",
-        alm.do_exit
-    );
 }

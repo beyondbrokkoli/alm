@@ -337,7 +337,13 @@ pub fn generate_llvm_ir(program: &IrProgram) -> Result<String, Vec<Diagnostic>> 
                         ));
                         for (i, k) in keeps.iter().enumerate() {
                             code.push_str(&format!(
-                                "  store ptr %v{k}, ptr %kf{f}, i64 {i}\n",
+                                "  %kf{f}.s{i} = getelementptr inbounds [{n} x ptr], ptr %kf{f}, i64 0, i64 {i}\n",
+                                f = f,
+                                n = keeps.len(),
+                                i = i
+                            ));
+                            code.push_str(&format!(
+                                "  store ptr %v{k}, ptr %kf{f}.s{i}\n",
                                 k = k.id,
                                 f = f,
                                 i = i

@@ -34,6 +34,7 @@ const CENSUS_SYMBOLS: &[&str] = &[
     "alm_str_tonumber",
     "alm_tbl_free",
     "alm_tbl_free_except",
+    "alm_tbl_free_except_n",
     "alm_tbl_get",
     "alm_tbl_get_any",
     "alm_tbl_get_any_skey",

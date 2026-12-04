@@ -268,6 +268,7 @@ for_inclusive_fill_base1.lua 34
 for_inclusive_trips_latched.lua 61
 for_inclusive_zero_trip_reserve.lua 25
 for_limit_latched.lua 61
+free_except_two_keeps.lua 24
 guard_offset_cross_iteration_alias_frees.lua 54
 if_arm_borrow_conflict_rejected.lua 10
 if_arm_scope_free.lua 6
