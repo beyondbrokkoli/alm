@@ -41,8 +41,9 @@ Failures     every gate failure prints one specific line and archives
 Flags (any position):
   --cases DIR   external corpus, lockless by design — no notices
   --verbose     after the verdict, one line per xfail case — the
-                actual gate errors and the joined pin reason — plus
-                the lock origin's timestamp; nothing else gets louder
+                actual gate errors and the joined pin reason — then
+                one line per open lease, plus the lock origin's
+                timestamp; nothing else gets louder
   --no-lock     skip the lock comparison (repo corpus)
   --relock      delegate to reset.lua (rewrite baselines), then exit;
                 must stand alone. The receipt of what moved lands in
@@ -74,7 +75,12 @@ Quiet when green: three lines — the header, then a two-line summary.
 The [xfail] envelope lines are suppressed: the record is
 target/failures/index.txt, and --verbose prints one line per xfail
 case. XPASS — a pin whose gates all came back green — always prints,
-never parked behind --verbose. Failures and action-needed notices
+never parked behind --verbose. The summary's `leases` segment counts
+the open leases — a `known_lease/*` pin whose defect is still there —
+from the markers the lease helper leaves under target/leases/ while
+the cargo-test leg runs; when that leg did not run (--no-test,
+--quick, or a name filter) it reads `leases ? (unchecked)`, never a
+number the run did not measure. Failures and action-needed notices
 print one line each as they happen; exit nonzero on any unexpected
 failure (xfail envelopes don't fail the run).
 
@@ -195,6 +201,7 @@ local failed, notices = {}, {}
 -- sweeps (missing/stray locks) run outside any case context.
 local current_case = nil
 local xfail_envelopes = {}  -- case name -> { {gate=, reason=}, ... }
+local leases = nil  -- open leases, sorted, from the cargo-test leg's markers (nil: the leg did not run)
 local function oneline(s, n)
     local first = s:gsub("[\r\n].*", "")
     if #first > (n or 200) then
@@ -383,6 +390,11 @@ end
 -- (libtest's failure list prints on stdout, BERR only holds cargo's).
 if not NO_TEST and #filters == 0 then
     local TEST_OUT = "target/test_out.txt"
+    -- The lease markers' lifecycle is this leg's (I-34): wiped before
+    -- the tests write them afresh, counted after a green leg. A red
+    -- leg exits below before any summary prints, so a stale marker
+    -- can never survive into a count.
+    os.execute("rm -rf 'target/leases'")
     local ok = exec_cmd("cargo test --release --quiet > " .. TEST_OUT .. " 2> " .. BERR)
     if not ok then
         print(c(RED, "  ✗ cargo test failed (full output: " .. TEST_OUT .. "):"))
@@ -390,6 +402,14 @@ if not NO_TEST and #filters == 0 then
         if read_file(BERR) ~= "" then print(leg_dump(BERR)) end
         os.exit(1)
     end
+    -- Green leg: the open leases are exactly the markers the lease
+    -- helper (tests/common/xfail.rs) left — derived from the helper,
+    -- never grepped from source (H8 d).
+    leases = {}
+    local p = io.popen("ls 'target/leases' 2>/dev/null")
+    for line in p:lines() do table.insert(leases, line) end
+    p:close()
+    table.sort(leases)
 end
 
 -- The Miri leg, recorded so it stops being a commit-receipt ritual:
@@ -767,7 +787,7 @@ local function print_verbose_xfail()
     local names = {}
     for name in pairs(xfail_envelopes) do table.insert(names, name) end
     table.sort(names)
-    if #names == 0 then return end
+    if #names == 0 and (leases == nil or #leases == 0) then return end
     print("")
     for _, name in ipairs(names) do
         local gates, errs = {}, {}
@@ -778,6 +798,11 @@ local function print_verbose_xfail()
         print(string.format("  · xfail %s (%s) — %s — pin: %s", name,
             table.concat(gates, ", "), table.concat(errs, " | "),
             oneline(corpus.pins[name].xfail, 200)))
+    end
+    -- After the xfail lines, one line per open lease, sorted (I-34):
+    -- the names the cargo-test leg's markers carry.
+    for _, lease in ipairs(leases or {}) do
+        print(string.format("  · lease %s", lease))
     end
 end
 
@@ -837,6 +862,9 @@ if #filters > 0 then
         table.insert(extra, string.format("xfail %d (target/failures/index.txt)", xfail_n))
     end
     if #xpass > 0 then table.insert(extra, string.format("%d xpass flip-ready", #xpass)) end
+    -- The cargo-test leg never runs under a filter, so the lease
+    -- segment is never a measured number here (I-34).
+    table.insert(extra, "leases ? (unchecked)")
     print(c(YELLOW, string.format("  GREEN (filtered %d/%d by '%s') — a full zero-arg run is still owed%s",
         matched, total, table.concat(filters, "' '"),
         (#extra > 0) and (" · " .. table.concat(extra, " · ")) or "")))
@@ -910,6 +938,13 @@ if not NO_CLIPPY then table.insert(hygiene, "clippy") end
 if #hygiene > 0 then table.insert(tail, table.concat(hygiene, "+") .. " clean") end
 if xfail_n > 0 then
     table.insert(tail, string.format("xfail %d (target/failures/index.txt)", xfail_n))
+end
+-- I-34: the open leases, counted from the lease helper's markers — a
+-- number only when the cargo-test leg ran and measured it.
+if leases then
+    table.insert(tail, string.format("leases %d (target/leases/)", #leases))
+else
+    table.insert(tail, "leases ? (unchecked)")
 end
 if #xpass > 0 then table.insert(parts, string.format("%d xpass flip-ready", #xpass)) end
 print(c(GREEN, "  ALL GREEN — " .. table.concat(parts, " · ")))
