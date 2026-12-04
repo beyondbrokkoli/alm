@@ -1,7 +1,8 @@
 //! The corpus and the binaries under test: the cases directory and
-//! its walker, the module fixtures' root, the two `alm` binary
-//! resolvers, the `-- FLAGS:` header readers, the front-refusal
-//! catalog, and a case's text and path by lock name.
+//! its walker, the lockable cases (the lock-store law's corpus side),
+//! the module fixtures' root, the two `alm` binary resolvers, the
+//! `-- FLAGS:` header readers, the front-refusal catalog, and a
+//! case's text and path by lock name.
 
 use alm::surface::{Flag, Surface};
 use std::path::{Path, PathBuf};
@@ -32,6 +33,50 @@ pub fn collect_lua_files(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// The corpus's lockable cases: the top-level `cases/*.lua` that
+/// carry no `-- EXPECT_BUILD_FAIL:` pin, sorted. This is the lock
+/// store's corpus side — the same set `conf.lua`'s `scan_corpus`
+/// calls `positive ∪ panic` on a green tree (a case carrying a
+/// build-fail pin together with a panic pin or `EXPECT` pins is a
+/// `bad` case, and the battery is red on it before any lock exists).
+/// One `read_dir`, no recursion: `scan_corpus` is an `ls`, so the
+/// module fixtures under `cases/modules/` are never cases.
+pub fn lockable_cases() -> Vec<String> {
+    let dir = cases_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("corpus dir {} unreadable: {e}", dir.display()))
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "lua"))
+        .filter(|p| {
+            let text = std::fs::read_to_string(p)
+                .unwrap_or_else(|e| panic!("{} unreadable: {e}", p.display()));
+            !carries_build_fail_pin(&text)
+        })
+        .map(|p| {
+            p.file_name()
+                .expect("a corpus entry has a file name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// Whether the case carries a `-- EXPECT_BUILD_FAIL:` pin — the same
+/// grammar `conf.lua`'s `parse_pins` reads: after `trim_start`, `--`,
+/// optional whitespace, the word, a colon. Both parsers scan every
+/// line, so a pin anywhere in the file counts.
+fn carries_build_fail_pin(text: &str) -> bool {
+    text.lines().any(|line| {
+        let Some(rest) = line.trim_start().strip_prefix("--") else {
+            return false;
+        };
+        rest.trim_start().starts_with("EXPECT_BUILD_FAIL:")
+    })
 }
 
 /// The release binary the judge must judge — `ALM_BIN` overrides,

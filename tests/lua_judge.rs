@@ -23,8 +23,10 @@
 //! every drift is a named failure, never a silent skip:
 //!
 //! * **judged** — both runtimes ran clean and agreed, alm agreed too.
-//!   The frozen total is `JUDGED_PASS`; a case entering or leaving
-//!   this set without a catalog move fails the census.
+//!   The judged set is the census partition's residual — the class
+//!   totals must sum to the corpus the judge enumerated — so a case
+//!   entering or leaving this set without a catalog move fails the
+//!   partition assert.
 //! * **`LUA_DIVERGENCES`** — real Lua runs the case clean and
 //!   disagrees with the alm pins *by dialect law* (base-0 rows,
 //!   zero-rendered absent reads, the exclusive for-limit). Each entry
@@ -623,7 +625,6 @@ const ARGS_PINNED: usize = 37;
 const PINLESS: usize = 12;
 const XFAIL: usize = 4;
 const SIDE_EFFECT: usize = 1;
-const JUDGED_PASS: usize = 103;
 const JUDGE_DIVERGED: usize = 0;
 
 #[derive(Default)]
@@ -639,6 +640,26 @@ struct Census {
     splits: usize,
     judged_diverged: usize,
     pass: usize,
+}
+
+impl Census {
+    /// The partition's size: every class total, summed. The judge's
+    /// classes must partition the corpus it enumerated — a case that
+    /// was skipped (a failure pushed without a class) or counted
+    /// twice shows here, never in a class total.
+    fn total(&self) -> usize {
+        self.not_positive
+            + self.xfail
+            + self.args
+            + self.flagged
+            + self.side_effect
+            + self.pinless
+            + self.outside
+            + self.divergence
+            + self.splits
+            + self.judged_diverged
+            + self.pass
+    }
 }
 
 // ————————————————————————————————————————————————————————————————————————
@@ -1043,6 +1064,17 @@ fn judge_the_corpus() {
         failures.len(),
         failures.join("\n")
     );
+    // The eleven classes are a partition of the corpus the judge
+    // enumerated: every case lands in exactly one class, so the
+    // totals sum to the corpus. The judged-pass class has no frozen
+    // constant of its own — it is this partition's residual.
+    let counted = census.total();
+    assert_eq!(
+        counted,
+        names.len(),
+        "the classification is not a partition: {} cases unclassed or double-classed",
+        names.len().abs_diff(counted)
+    );
     assert_eq!(
         census.not_positive, NOT_POSITIVE,
         "the not-positive census moved ({} vs frozen {NOT_POSITIVE})",
@@ -1076,12 +1108,6 @@ fn judge_the_corpus() {
         "the LUA_SPLITS census moved ({} ran vs {} catalogued)",
         census.splits,
         LUA_SPLITS.len()
-    );
-    assert_eq!(
-        census.pass, JUDGED_PASS,
-        "the judged-pass census moved ({} vs frozen {JUDGED_PASS}) — \
-         a case entered or left the judged set without a catalog move",
-        census.pass
     );
     assert_eq!(
         census.judged_diverged, JUDGE_DIVERGED,

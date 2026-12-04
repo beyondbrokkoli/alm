@@ -1,10 +1,10 @@
-//! The lock store: its directory and sorted names, the frozen
-//! censuses, the set-inclusion law `assert_lock_store_census`, the
-//! skeleton readers over stored locks, the census's input side
-//! (`read_lock_text`), and the lock-text normalization
-//! (`normalize_lock_ir`, the exact mirror of `conf.lua`'s
-//! `normalize_ir`).
+//! The lock store: its directory and sorted names, the lock-store law
+//! `assert_lock_store_census`, the skeleton readers over stored locks,
+//! the census's input side (`read_lock_text`), and the lock-text
+//! normalization (`normalize_lock_ir`, the exact mirror of
+//! `conf.lua`'s `normalize_ir`).
 
+use super::corpus::lockable_cases;
 use super::skeleton::{Skeleton, ll_skeleton, ll_skeleton_mode};
 use std::path::PathBuf;
 
@@ -22,13 +22,6 @@ pub const LEN_FAMILY_LOCKS: &[&str] = &[
     "len_store_built_border",
     "len_store_value_border",
 ];
-
-/// The lock store's frozen size: every `.ll` in `lock/`.
-pub const LOCK_CENSUS: usize = 325;
-
-/// The len-family slice of that store — the nine run-surface mints,
-/// read only through `lock_skeleton_lenient`.
-pub const LEN_FAMILY_CENSUS: usize = 9;
 
 pub fn locks_dir() -> PathBuf {
     // alm's own lock store — local state by design, deliberately
@@ -64,29 +57,49 @@ pub fn lock_names() -> Vec<String> {
     names
 }
 
-/// The lock census as one set-inclusion law, stated once: the store
-/// holds `LOCK_CENSUS` locks, `LEN_FAMILY_LOCKS` holds
-/// `LEN_FAMILY_CENSUS` of them, and the clean locks — every name
-/// outside that family — are the remaining
-/// `LOCK_CENSUS - LEN_FAMILY_CENSUS`. Asserts all three legs and
-/// returns the clean locks' names, in `lock_names`' sorted order.
+/// The lock-store law, stated once: the store's names and the
+/// corpus's lockable cases are one set — every lockable case has its
+/// lock and every lock belongs to a lockable case — and every
+/// len-family lock is one of them. On failure the difference is
+/// named — `missing locks: […]`, `stray locks: […]` — never a count:
+/// a stray and a missing lock cancel in a size, not in a set. Returns
+/// the clean locks — every name outside the len family — in
+/// `lock_names`' sorted order.
 pub fn assert_lock_store_census(names: &[String]) -> Vec<String> {
-    assert_eq!(names.len(), LOCK_CENSUS, "the lock directory's size moved");
-    assert_eq!(
-        LEN_FAMILY_LOCKS.len(),
-        LEN_FAMILY_CENSUS,
-        "the len-family census moved"
+    let want: Vec<String> = lockable_cases()
+        .into_iter()
+        .map(|case| {
+            case.strip_suffix(".lua")
+                .expect("a lockable case is a .lua file")
+                .to_string()
+        })
+        .collect();
+    let missing: Vec<String> = want
+        .iter()
+        .filter(|case| !names.iter().any(|name| name == *case))
+        .cloned()
+        .collect();
+    let stray: Vec<String> = names
+        .iter()
+        .filter(|name| !want.iter().any(|case| case == *name))
+        .cloned()
+        .collect();
+    assert!(
+        missing.is_empty() && stray.is_empty(),
+        "the lock store and the lockable cases disagree —\n  \
+         missing locks: {missing:?}\n  stray locks: {stray:?}"
     );
+    for name in LEN_FAMILY_LOCKS {
+        assert!(
+            names.iter().any(|n| n == name),
+            "the len-family lock '{name}' is not in the lock store"
+        );
+    }
     let clean: Vec<String> = names
         .iter()
         .filter(|n| !LEN_FAMILY_LOCKS.contains(&n.as_str()))
         .cloned()
         .collect();
-    assert_eq!(
-        clean.len(),
-        LOCK_CENSUS - LEN_FAMILY_CENSUS,
-        "the trustworthy set moved"
-    );
     clean
 }
 

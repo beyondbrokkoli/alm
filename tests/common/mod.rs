@@ -22,7 +22,8 @@ mod xfail;
 #[allow(unused_imports)]
 pub use corpus::{
     FRONT_REFUSALS, alm_bin, alm_bin_beside_tests, case_path, case_text_of, cases_dir,
-    collect_lua_files, is_front_refusal, module_root, standalone_of, surface_flags_of,
+    collect_lua_files, is_front_refusal, lockable_cases, module_root, standalone_of,
+    surface_flags_of,
 };
 #[allow(unused_imports)]
 pub use emitter::ir_skeleton;
@@ -30,8 +31,8 @@ pub use emitter::ir_skeleton;
 pub use generator::{Elem, Rng, fnv1a, gen_program};
 #[allow(unused_imports)]
 pub use locks::{
-    LEN_FAMILY_CENSUS, LEN_FAMILY_LOCKS, LOCK_CENSUS, assert_lock_store_census, lock_names,
-    lock_skeleton, lock_skeleton_lenient, locks_dir, normalize_lock_ir, read_lock_text,
+    LEN_FAMILY_LOCKS, assert_lock_store_census, lock_names, lock_skeleton, lock_skeleton_lenient,
+    locks_dir, normalize_lock_ir, read_lock_text,
 };
 #[allow(unused_imports)]
 pub use pins::{

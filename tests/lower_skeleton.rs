@@ -98,7 +98,6 @@ fn the_clean_locks_equal_their_lowered_skeletons() {
 
 #[test]
 fn the_nine_len_family_locks_equal_their_lowered_skeletons() {
-    assert_eq!(LEN_FAMILY_LOCKS.len(), common::LEN_FAMILY_CENSUS);
     // The len locks: alm's own lock store holds the run-surface
     // mints, so the law is skeleton identity against alm's lowered
     // IR. The run surface stays oracle-free:

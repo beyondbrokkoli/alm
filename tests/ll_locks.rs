@@ -84,7 +84,6 @@ fn the_clean_locks_equal_the_emitted_ir_byte_for_byte() {
 
 #[test]
 fn the_nine_len_family_locks_equal_the_emitted_ir_byte_for_byte() {
-    assert_eq!(LEN_FAMILY_LOCKS.len(), common::LEN_FAMILY_CENSUS);
     // The len locks: alm's own lock store holds the run-surface
     // mints, so the law is lock byte-identity against alm's emitted
     // IR. The run surface stays oracle-free:
