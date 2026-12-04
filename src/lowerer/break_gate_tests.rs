@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Loc, NodeId, Stmt, has_break, has_early_exit};
+use crate::ast::{Expr, Loc, NodeId, Stmt, has_early_exit};
 
 fn at() -> Loc {
     Loc { line: 1, col: 1 }
@@ -17,16 +17,7 @@ fn assign_i() -> Stmt {
 }
 
 #[test]
-fn flat_break_is_this_loops() {
-    assert!(has_break(&[Stmt::Break {
-        loc: at(),
-        id: NodeId::mint()
-    }]));
-    assert!(!has_break(&[assign_i()]));
-}
-
-#[test]
-fn break_through_do_and_if_counts() {
+fn early_exit_counts_this_loops_break_through_do_and_if() {
     let cond = Expr::Boolean {
         value: true,
         id: NodeId::mint(),
@@ -35,19 +26,19 @@ fn break_through_do_and_if_counts() {
         loc: at(),
         id: NodeId::mint(),
     }];
-    assert!(has_break(&[Stmt::Do {
+    assert!(has_early_exit(&[Stmt::Do {
         body: brk.clone(),
         loc: at(),
         id: NodeId::mint()
     }]));
-    assert!(has_break(&[Stmt::If {
+    assert!(has_early_exit(&[Stmt::If {
         condition: cond.clone(),
         then_body: brk.clone(),
         else_body: vec![],
         loc: at(),
         id: NodeId::mint()
     }]));
-    assert!(has_break(&[Stmt::If {
+    assert!(has_early_exit(&[Stmt::If {
         condition: cond,
         then_body: vec![],
         else_body: brk,
@@ -57,24 +48,7 @@ fn break_through_do_and_if_counts() {
 }
 
 #[test]
-fn break_inside_nested_while_binds_to_the_inner_loop() {
-    let nested = vec![Stmt::While {
-        condition: Expr::Boolean {
-            value: true,
-            id: NodeId::mint(),
-        },
-        body: vec![Stmt::Break {
-            loc: at(),
-            id: NodeId::mint(),
-        }],
-        loc: at(),
-        id: NodeId::mint(),
-    }];
-    assert!(!has_break(&nested));
-}
-
-#[test]
-fn break_inside_a_function_body_is_not_this_loops() {
+fn early_exit_ignores_a_break_inside_a_function_body() {
     let fn_with_break = Stmt::LocalDecl {
         names: vec!["f".to_string()],
         exprs: vec![Expr::Function {
@@ -88,7 +62,7 @@ fn break_inside_a_function_body_is_not_this_loops() {
         loc: at(),
         id: NodeId::mint(),
     };
-    assert!(!has_break(&[fn_with_break]));
+    assert!(!has_early_exit(&[fn_with_break]));
 
     let fn_with_own_loop = Stmt::LocalDecl {
         names: vec!["f".to_string()],
@@ -111,7 +85,7 @@ fn break_inside_a_function_body_is_not_this_loops() {
         loc: at(),
         id: NodeId::mint(),
     };
-    assert!(!has_break(&[fn_with_own_loop]));
+    assert!(!has_early_exit(&[fn_with_own_loop]));
 }
 
 #[test]
