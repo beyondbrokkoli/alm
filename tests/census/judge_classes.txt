@@ -133,11 +133,12 @@ error_raises.lua
 fill_reserve_huge_bound_no_exit_panic.lua
 fill_reserve_offset_wrap_no_exit_panic.lua
 nested_oob_row_store_runtime_error.lua
+released_row_store_panic.lua
+tuple_displace_wip.lua
 xfail
 index_base1_positional_agreement.lua
 int_tables.lua
 read_before_deciding_store.lua
-tuple_displace_wip.lua
 args
 06_pin_legal_read.lua
 07_pin_legal_readonly_call.lua

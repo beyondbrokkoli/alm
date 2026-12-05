@@ -1,10 +1,10 @@
-calls 6719
-brs 1801
-rets 319
+calls 6735
+brs 1802
+rets 320
 phis 566
-lines 9405
+lines 9423
 strregs 52
-arg_kinds 319
+arg_kinds 320
 alm_any_eq 2 6
 alm_any_from_bool 3 3
 alm_any_from_float 11 11
@@ -27,20 +27,20 @@ alm_str_concat 7 17
 alm_str_key 8 16
 alm_str_len 5 8
 alm_str_tonumber 1 1
-alm_tbl_free 258 583
+alm_tbl_free 259 584
 alm_tbl_free_except 14 18
 alm_tbl_free_except_n 1 1
-alm_tbl_get 211 946
+alm_tbl_get 212 947
 alm_tbl_get_any 33 79
 alm_tbl_get_any_skey 1 3
 alm_tbl_get_skey 53 157
 alm_tbl_len 53 72
-alm_tbl_new 260 776
+alm_tbl_new 261 780
 alm_tbl_reserve 50 132
 alm_tbl_reserve_widened 11 18
-alm_tbl_set 204 775
+alm_tbl_set 205 782
 alm_tbl_set_any 22 59
 alm_tbl_set_any_skey 1 2
-alm_tbl_set_row 64 178
+alm_tbl_set_row 65 181
 alm_tbl_set_skey 52 149
 sys_alloc_count 79 185

@@ -302,13 +302,22 @@ macro_rules! null_table_reads_zero {
 /// lanes at esize 1, 8, 16) are the whole repr universe, and a header
 /// reading any other esize is corrupt or foreign — the face dies
 /// naming the esize and its own surface ("has no cell repr" here,
-/// "has no register cell face" in the register macro below).
+/// "has no register cell face" in the register macro below). One
+/// other esize is named law, not corruption: `FREE_POISON_ESIZE`, the
+/// canary `free_tbl` writes over a released header. A store or read
+/// still holding the row as a ghost dispatches on it and dies with
+/// the released-row law instead of the generic esize abort. The
+/// trigger is the esize this match already read; no face re-reads a
+/// released header.
 macro_rules! esize_dispatch {
     ($t:expr, $lane:ident ($($args:expr),* $(,)?), $surface:literal) => {
         match unsafe { (&*$t).esize } {
             1 => unsafe { $lane::<u8>($($args),*) },
             8 => unsafe { $lane::<u64>($($args),*) },
             16 => unsafe { $lane::<u128>($($args),*) },
+            FREE_POISON_ESIZE => alm_fatal!(
+                "alm fatal: store through a released row — its housing was already overwritten"
+            ),
             other => alm_fatal!(
                 concat!("alm runtime error: AlmTable esize {} ", $surface),
                 other
@@ -318,11 +327,16 @@ macro_rules! esize_dispatch {
 }
 
 /// The register faces' dispatch: the i128 lane is a u128 cell, esize
-/// 16 only — any other esize dies naming the register face.
+/// 16 only — any other esize dies naming the register face, the free
+/// poison excepted: it is the released-row law, the same named death
+/// [`esize_dispatch!`] answers with.
 macro_rules! esize_register_lane {
     ($t:expr, $body:expr) => {
         match unsafe { (&*$t).esize } {
             16 => $body,
+            FREE_POISON_ESIZE => alm_fatal!(
+                "alm fatal: store through a released row — its housing was already overwritten"
+            ),
             other => alm_fatal!(
                 "alm runtime error: AlmTable esize {} has no register cell face",
                 other

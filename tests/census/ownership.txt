@@ -282,6 +282,7 @@ record_nested_break.lua 0 0 0 0 0 0 0 0
 record_strkey_read.lua 0 0 0 0 0 0 0 0
 record_strkey_rw.lua 0 0 0 0 0 0 0 0
 record_strkey_store.lua 0 0 0 0 0 0 0 0
+released_row_store_panic.lua 0 0 0 1 0 0 0 1
 require_cache_binds_twice.lua 0 0 0 1 0 1 0 2
 require_chain.lua 0 0 0 1 0 2 0 3
 require_two_modules.lua 0 0 0 1 0 1 0 2

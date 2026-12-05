@@ -369,6 +369,7 @@ record_strkey_read.lua 58
 record_strkey_rw.lua 61
 record_strkey_store.lua 60
 redecl_same_scope_rejected.lua 8
+released_row_store_panic.lua 11
 require_cache_binds_twice.lua 49
 require_chain.lua 48
 require_two_modules.lua 23
