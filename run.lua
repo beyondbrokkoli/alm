@@ -78,9 +78,19 @@ Flags (any position):
   --no-test     skip the cargo test gate (a zero-arg leg)
   --no-exe      skip the standalone-twin section
   --quick       corpus only (= --no-fmt --no-clippy --no-exe --no-test)
-  --miri        opt-in extra leg: the lib unit tests under Miri
-                (cargo +nightly miri test --lib — the rt.rs UB oracle;
-                slow, needs the nightly toolchain with the component)
+  --miri        opt-in extra leg: the unit tests under Miri, two
+                commands that each name their target (a bare --lib at
+                the root is the compiler library only — the root
+                package does not depend on the runtime):
+                cargo +nightly miri test -p alm-rt --lib — the
+                runtime's tests, Miri's isolation on: the UB oracle
+                (poison reads are cfg'd out, the ownership laws run
+                interpreted); then MIRIFLAGS=-Zmiri-disable-isolation
+                cargo +nightly miri test -p alm --lib — the compiler's
+                tests, isolation off because two of them stat and open
+                on the host. Both outputs land in target/miri_out.txt
+                (the second appends). Slow, needs the nightly
+                toolchain with the component; not gated by a filter
 
 Locks (lock/ is untracked — the .ll baselines are wordy):
   fresh clone  no baselines: bootstrap once with --relock
@@ -487,18 +497,43 @@ if not NO_TEST and #filters == 0 then
 end
 
 -- The Miri leg, recorded so it stops being a commit-receipt ritual:
--- interprets the lib unit tests (the rt.rs UB oracle — poison reads
--- are cfg'd out, the ownership laws run interpreted). Opt-in because
--- it costs ~20s and a nightly toolchain; it tests the library, not
--- the corpus, so filters do not gate it.
+-- the runtime's unit tests (alm-rt), interpreted with Miri's isolation
+-- on — the UB oracle: poison reads are cfg'd out under cfg(not(miri)),
+-- the ownership laws run interpreted. Two commands, each naming its
+-- target: a bare --lib at the root is the compiler library only, and
+-- the root package does not depend on alm-rt. The compiler's own unit
+-- tests follow with isolation off: two of them touch the host
+-- filesystem (cli::parse's -o directory check, a statx;
+-- SourceFile::read on a missing file, an open that must answer
+-- NotFound) — read-only both. What the flag gives up is Miri's
+-- determinism and its host isolation, not UB detection. Opt-in because
+-- it needs the nightly toolchain with the miri component and
+-- interprets two test binaries; it tests libraries, not the corpus, so
+-- filters do not gate it.
 if MIRI then
     local MIRI_OUT = "target/miri_out.txt"
-    local ok = exec_cmd("cargo +nightly miri test --lib --quiet > " .. MIRI_OUT .. " 2> " .. BERR)
-    if not ok then
-        print(c(RED, "  ✗ miri failed (full output: " .. MIRI_OUT .. "):"))
-        print(leg_dump(MIRI_OUT))
-        if read_file(BERR) ~= "" then print(leg_dump(BERR)) end
-        os.exit(1)
+    local steps = {
+        { "cargo +nightly miri test -p alm-rt --lib --quiet",
+          "the runtime's unit tests, isolation on" },
+        { "MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test -p alm --lib --quiet",
+          "the compiler's unit tests, isolation off" },
+    }
+    for i, step in ipairs(steps) do
+        -- The first command truncates, the second appends, so a red
+        -- second keeps the oracle's result above it in the same file.
+        local redirect = (i == 1 and " > " or " >> ") .. MIRI_OUT .. " 2> " .. BERR
+        local ok = exec_cmd(step[1] .. redirect)
+        if not ok then
+            print(c(RED, "  ✗ miri failed (" .. step[2] .. " — full output: "
+                .. MIRI_OUT .. "):"))
+            -- A deeper head than the other legs' 15: with two commands
+            -- in one file the second's failure sits below the first's
+            -- summary, and Miri's own `= help:` suggestions sit below
+            -- its source excerpt.
+            print(leg_dump(MIRI_OUT, 25))
+            if read_file(BERR) ~= "" then print(leg_dump(BERR, 25)) end
+            os.exit(1)
+        end
     end
 end
 

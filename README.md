@@ -66,10 +66,11 @@ repo root actually covers:
 | `build --release` | the `alm` library + `alm-abi`. **No binary.** | all four crates → `target/release/alm` |
 | `test` | 28 executables: the library's 77 unit tests + the 27 `tests/*.rs` binaries | 31: + the unit tests of `alm-abi` (5), `alm-rt` (28), `alm-driver` (15) |
 | `clippy` | the `alm` library + `alm-abi`; never compiles `alm-rt` or `alm-driver`; `tests/` is not linted | all four crates; add `--all-targets` to lint `tests/` too |
-| `+nightly miri test --lib` | the 77 compiler unit tests | 110: + `alm-abi`'s 5 and the runtime's 28 (`-p alm-rt` for the 28 alone) |
+| `+nightly miri test --lib` | the 77 compiler unit tests — and red under Miri's default isolation ([§11](#11-what-the-gate-does-not-cover)) | 110: + `alm-abi`'s 5 and the runtime's 28 — red the same way, the 77 are in it. `-p alm-rt` for the 28 alone: green as is |
 | `fmt` | the whole workspace already | same |
 
-The battery inherits three of these rows — see
+The battery inherits two of these rows, the plain `test` and `clippy`
+forms. Its `--miri` leg names both of its targets instead — see
 [§11](#11-what-the-gate-does-not-cover).
 
 ### What the build produces
@@ -98,7 +99,7 @@ without configuration (`ALM_RUNTIME_DIR` overrides —
 | nightly toolchain + `miri` | `lua run.lua --miri` only | runs `cargo +nightly miri test` |
 
 Measured with rustc 1.99.1, clang 23.1.5, Lua 5.5.1 (harness), Lua 5.4.9,
-LuaJIT 2.1.1795119671, and nightly 1.102.0-nightly (2026-11-27) with miri
+LuaJIT 2.1.1795119671, and nightly 1.102.0-nightly (2026-12-02) with miri
 (2026-12-02).
 
 ---
@@ -428,7 +429,7 @@ Usage: lua run.lua [SUBSTR ...] [FLAGS]
 | `--no-exe` | skip the standalone twins |
 | `--no-lock` | skip the byte-compare against `lock/` and the stray-lock sweep |
 | `--verbose` | after the verdict: one line per xfail case (the gate errors, then the pin reason), one line per open lease, and the lock origin's timestamp in the summary |
-| `--miri` | an extra leg after the test leg: `cargo +nightly miri test --lib --quiet`, output in `target/miri_out.txt`. Not gated by a filter. Red on the current nightly — see [§11](#11-what-the-gate-does-not-cover) |
+| `--miri` | an extra leg after the test leg, two commands in order: `cargo +nightly miri test -p alm-rt --lib --quiet` — the runtime's 28 unit tests under Miri, isolation on, the UB oracle; then `MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test -p alm --lib --quiet` — the compiler's 77, isolation off, and why: [§11](#11-what-the-gate-does-not-cover). Output in `target/miri_out.txt`, the second command appending. Not gated by a filter |
 | `--cases DIR` | an external corpus (top-level `.lua` files), lockless by design: no lock compare, no lock notices, no origin segment |
 | `--relock` | delegate to `reset.lua` (rewrite every baseline), then exit |
 | `--pin` | the mint-new chain for a new case — [§7](#7-locks-relock-and-mint-new) |
@@ -450,7 +451,7 @@ Usage: lua run.lua [SUBSTR ...] [FLAGS]
 | 2 | **build** | `cargo build --release --workspace --quiet` | never |
 | 3 | clippy | `cargo clippy --release --quiet -- -D warnings` | `--no-clippy` |
 | 4 | test | `cargo test --release --quiet`, then the open leases are counted | `--no-test`, or any filter |
-| 5 | miri | `cargo +nightly miri test --lib --quiet` | only runs with `--miri` |
+| 5 | miri | `cargo +nightly miri test -p alm-rt --lib --quiet`, then `MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test -p alm --lib --quiet` | only runs with `--miri` |
 | 6 | corpus | the positive, negative and panic lanes | — |
 | 7 | exe twins | every positive and panic case again, as `--exe` | `--no-exe` |
 | 8 | locks | missing locks; a full run also sweeps `lock/` for strays | `--no-lock`, `--cases` |
@@ -505,7 +506,7 @@ is archived, fresh for each run:
 | `target/failures/index.txt` | the run's whole `FAIL` / `XFAIL` / `XPASS` record, reasons whole, sorted by case |
 | `diff/<case>.ll` (+ `.fromlock`) | this run's normalized IR; the lock's side too, when it drifted |
 | `target/test_out.txt` | the test leg's full output |
-| `target/miri_out.txt` | the miri leg's full output |
+| `target/miri_out.txt` | the miri leg's full output — both its commands, in order |
 | `target/build_err.txt` | the cargo legs' shared stderr file — each leg overwrites it |
 
 ---
@@ -868,28 +869,49 @@ ALM_RT_DUMP=1 ./prog    # the exec registry at exit
 
 ## 11. What the gate does not cover
 
-`lua run.lua` runs three cargo legs without `--workspace` ([§2](#2-build--why-workspace-is-mandatory)), and one of them misses its own stated target. What that leaves unchecked, and the command that checks it:
+`lua run.lua` runs two cargo legs without `--workspace` ([§2](#2-build--why-workspace-is-mandatory)), and its opt-in `--miri` leg splits Miri's run in two. What that leaves unchecked, and the command that checks it:
 
 | the gate's leg | actually covers | left out | the command that covers it |
 |---|---|---|---|
 | `cargo test --release` | 28 executables: the library's unit tests + `tests/*.rs` | **48 unit tests**: `alm-rt`'s 28 (the runtime's safety tests), `alm-driver`'s 15 (CLI refusals, link smokes), `alm-abi`'s 5 | `cargo test --release -p alm-abi -p alm-rt -p alm-driver` — green at `ac17ea0` |
 | `cargo clippy --release` | the `alm` library + `alm-abi` | `alm-rt`, `alm-driver`, and all of `tests/` | `cargo clippy --release --workspace --all-targets -- -D warnings` — red at `ac17ea0` on one finding, `collapsible_if` at `tests/common/skeleton.rs:174`; the member crates are clean |
-| `cargo +nightly miri test --lib` (`--miri`) | the compiler library's 77 unit tests — and the leg is red on the current nightly (below) | the runtime — the leg's own comment names `alm-rt` as its target | `cargo +nightly miri test -p alm-rt --lib` — 28 passed at `ac17ea0`; Miri prints two `integer-to-pointer cast` advisories (`table.rs:476`, `:548`) |
+| `--miri`, first command: `cargo +nightly miri test -p alm-rt --lib` | the runtime's 28 unit tests, interpreted with isolation on — the UB oracle | `alm-abi`'s 5 | `cargo +nightly miri test -p alm-abi --lib` — 5 passed with isolation on at `e61b3be` |
+| `--miri`, second command: `MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test -p alm --lib` | the compiler's 77 unit tests, interpreted — with isolation **off** (below) | the determinism and the host isolation Miri's default buys | nothing today: with isolation on the run aborts (below); the two tests would have to stop touching the host first |
 
-**Why `--miri` is red** (nightly 1.102.0-nightly of 2026-11-27, miri of
-2026-12-02): `an_output_flag_turns_the_invocation_into_a_build` reaches
-`Path::is_dir()` — `src/cli.rs:189`, the `-o` directory check — which this
-std implements with a raw `statx` syscall:
-`unsupported operation: statx not available when isolation is enabled`, and
-the run aborts. Miri's own suggested `MIRIFLAGS=-Zmiri-isolation-error=warn`
-gets to 76 of 77 and moves the red to `src/source.rs:154`, where
-`read_reports_the_path_and_system_error` asserts `ErrorKind::NotFound` and
-the isolated call answers with another kind. The runtime's 28 tests need
-neither flag.
+**Why the compiler's unit tests run with isolation off** (nightly
+1.102.0-nightly of 2026-12-02, miri of 2026-12-02): with isolation on,
+`cargo +nightly miri test -p alm --lib` aborts.
+`an_output_flag_turns_the_invocation_into_a_build` reaches `Path::is_dir()`
+— `src/cli.rs:189`, the `-o` directory check — which this std implements
+with a raw `statx` syscall: `unsupported operation: statx not available when
+isolation is enabled`. A plain `--lib` and a `--workspace --lib` run hit
+the same abort: both include the 77. Miri's own suggested
+`MIRIFLAGS=-Zmiri-isolation-error=warn` gets to 76 of 77 and moves the red
+to `src/source.rs:154`, where `read_reports_the_path_and_system_error`
+asserts `ErrorKind::NotFound` and the isolated `open` answers
+`PermissionDenied` (`Operation not permitted`, measured on the same call).
+The runtime's 28 tests need neither flag. Both tests are read-only on the
+host — one stats `x.so`, the other opens a path that does not exist. What
+the flag gives up, per Miri's README, is what isolation buys: a "fully
+deterministic execution", and the cut-off from the host's "environment
+variables, file systems, and randomness" — which "*not* a proper sandbox"
+is the most Miri ever claimed for it. UB detection is not given up: a
+deliberate out-of-bounds read is reported as `Undefined Behavior` with the
+flag set.
+
+Under Miri `alm-rt` prints three warnings: `unused import: std::ptr` at
+`crates/alm-rt/src/rt/exec.rs:5` — under `cfg(miri)` the import's one
+`ptr::` use, in `register_now`'s non-Miri twin, is compiled out — and two
+`integer-to-pointer cast` advisories at `crates/alm-rt/src/rt/table.rs:476`
+and `:548` (`ptr::with_exposed_provenance_mut`, the row-reclaim paths),
+where Miri warns it "might miss pointer bugs". A green `--miri` run shows
+none of them: the leg is quiet when green, and its second command overwrites
+`target/build_err.txt` — run the first command by hand to see them.
 
 The corpus still exercises the runtime heavily — every case runs it, under
-the leak gate — but its unit tests, its Miri interpretation and its lints
-sit outside the green line.
+the leak gate — but the green line does not: its unit tests run natively
+only through the `-p` command above, its Miri interpretation only in the
+opt-in `--miri` leg, and its lints only through `--workspace`.
 
 ---
 
