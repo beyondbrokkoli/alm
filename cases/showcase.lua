@@ -1,4 +1,6 @@
 
+-- FLAGS: --floor-div=allow
+
 -- EXPECT: === 1. Basic Types & Strict Arithmetic ===
 -- EXPECT: Int Ops:	22	12	85	3.4	3	2
 -- EXPECT: Float Ops:	12.56636

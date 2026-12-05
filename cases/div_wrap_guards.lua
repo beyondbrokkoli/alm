@@ -1,3 +1,4 @@
+-- FLAGS: --floor-div=allow
 -- EXPECT: -9223372036854775808	0	9223372036854776000
 -- EXPECT: 3	1	3.5	-4	2
 -- EXPECT: inf	-inf	NaN

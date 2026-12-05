@@ -31,11 +31,17 @@ impl Case {
     }
 
     /// The subset of FLAGS this surface owns; the other flags
-    /// (`--exe`, `--module-root`) are not its to take.
+    /// (`--exe`, `--module-root`) are not its to take. `--compat=`
+    /// rides since I-42: the `*_luajit_rejected` refusals refuse only
+    /// under their own preset, so the preset word must reach the CLI.
     fn surface_flags(&self) -> Vec<String> {
         self.flags
             .iter()
-            .filter(|f| f.starts_with("--index-base=") || f.starts_with("--for-limit="))
+            .filter(|f| {
+                f.starts_with("--index-base=")
+                    || f.starts_with("--for-limit=")
+                    || f.starts_with("--compat=")
+            })
             .cloned()
             .collect()
     }

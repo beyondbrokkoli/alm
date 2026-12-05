@@ -7,6 +7,7 @@ pub struct Surface {
     pub(crate) index_base: i64,
     pub(crate) for_limit_inclusive: bool,
     pub(crate) len_mode: LenMode,
+    pub(crate) floor_div_refused: bool,
 }
 
 impl Surface {
@@ -27,6 +28,13 @@ impl Surface {
     /// border. Read at the lowerer's one witness chokepoint only.
     pub fn len_mode(&self) -> LenMode {
         self.len_mode
+    }
+
+    /// [floor-div] True refuses `//` at the parser's binary-op seam —
+    /// the LuaJIT preset's law, the 5.1 grammar has no floor division.
+    /// Read at that seam only.
+    pub fn floor_div_refused(&self) -> bool {
+        self.floor_div_refused
     }
 }
 
@@ -52,6 +60,9 @@ pub enum Flag {
     ForLimitInclusive(bool),
     /// [len-run] `--len=reserve|run`.
     LenMode(LenMode),
+    /// [floor-div] `--floor-div=allow|refuse` — the bool is `refuse`
+    /// (the default surface allows; the LuaJIT preset refuses).
+    FloorDiv(bool),
 }
 
 impl Flag {
@@ -87,6 +98,15 @@ impl Flag {
                      (the value is a declared surface, not a number)"
                 )),
             }
+        } else if let Some(raw) = word.strip_prefix("--floor-div=") {
+            match raw {
+                "refuse" => Ok(Flag::FloorDiv(true)),
+                "allow" => Ok(Flag::FloorDiv(false)),
+                _ => Err(format!(
+                    "alm compiler error: --floor-div must be 'allow' or 'refuse', got '{raw}' \
+                     (the value is a declared surface, not a number)"
+                )),
+            }
         } else {
             Err(format!(
                 "alm compiler error: Unknown flag '{word}'. Flags must come before the source file."
@@ -100,6 +120,7 @@ impl Flag {
             Flag::IndexBase(base) => surface.index_base = base,
             Flag::ForLimitInclusive(inclusive) => surface.for_limit_inclusive = inclusive,
             Flag::LenMode(mode) => surface.len_mode = mode,
+            Flag::FloorDiv(refuse) => surface.floor_div_refused = refuse,
         }
     }
 }
@@ -123,6 +144,8 @@ mod tests {
         let s = Surface::default();
         assert_eq!(s.index_base(), 0);
         assert!(!s.for_limit_inclusive());
+        // The default surface allows `//` — the alm corpus uses it.
+        assert!(!s.floor_div_refused());
     }
 
     #[test]
@@ -157,6 +180,20 @@ mod tests {
              got 'both' (inclusive latches limit + 1 and keeps the guard; \
              the value is a declared surface, not a number)"
         );
+    }
+
+    #[test]
+    fn floor_div_refusal_wording_is_mirror_exact() {
+        assert_eq!(
+            Flag::parse("--floor-div=maybe").unwrap_err(),
+            "alm compiler error: --floor-div must be 'allow' or 'refuse', \
+             got 'maybe' (the value is a declared surface, not a number)"
+        );
+        // The two spellings fold opposite ways into the surface.
+        let s = surface_of(&["--floor-div=refuse"]);
+        assert!(s.floor_div_refused());
+        let s = surface_of(&["--floor-div=allow"]);
+        assert!(!s.floor_div_refused());
     }
 
     #[test]

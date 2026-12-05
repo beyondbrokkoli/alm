@@ -41,13 +41,15 @@
 //!   surface); the quarantined exception is [`Compat::Silent`], and an
 //!   entry that is neither pinned nor quarantined is a named failure.
 //! * **`LUA_OUTSIDE`** — real Lua cannot run the case at all (alm
-//!   census intrinsics, base-0 row reads that nil out, `//` floor
-//!   division under LuaJIT). Each entry names its law, and the law's
-//!   refusal signature is enforced, not assumed: both-refused laws
-//!   must have both runtimes refuse, `Law::FloorDiv` must run clean
-//!   on 5.4 and refuse on 5.1, `Law::FillCollapse` must hit the 5.4
-//!   lane's cap. A case real Lua starts running must be promoted, not
-//!   skipped.
+//!   census intrinsics, base-0 row reads that nil out). Each entry
+//!   names its law, and the law's refusal signature is enforced, not
+//!   assumed: both-refused laws must have both runtimes refuse,
+//!   `Law::FillCollapse` must hit the 5.4 lane's cap. A case real Lua
+//!   starts running must be promoted, not skipped. The `//` floor
+//!   division split left this catalog in I-42: the `--floor-div`
+//!   surface flag now carries it, the LuaJIT preset refuses at the
+//!   front, and the five former entries' sources are pinned by their
+//!   `*_luajit_rejected` twins in the negative lane.
 //! * **skip classes** — panic/negative lanes, XFAIL pins, `-- ARGS:`,
 //!   explicit `-- FLAGS:`, side-effect words, pinless positives —
 //!   named per case in the snapshot `tests/census/judge_classes.txt`
@@ -58,9 +60,10 @@
 //!   `Law::IntRender` — lua5.4 prints the Phase Z checksum integer
 //!   exactly, LuaJIT's doubles render `6.0047995030733e+15`, and alm's
 //!   default surface sides with lua5.4, so the case's pins ride the
-//!   lua5.4 side. Any further split is the flag that divides
-//!   `Preset::Lua54` from `Preset::Luajit` (`presets.rs`) — four
-//!   candidates are already catalogued under `Law::FloorDiv`.
+//!   lua5.4 side. The `//` split that used to be the flagged candidates'
+//!   horizon landed in I-42 as the `--floor-div` surface flag; any
+//!   further runtime split is the next flag that divides
+//!   `Preset::Lua54` from `Preset::Luajit` (`presets.rs`).
 //!
 //! alm's **release** binary is judged (`ALM_BIN`, else
 //! `target/release/alm`; `cargo test` does not rebuild it — the same
@@ -328,12 +331,6 @@ enum Law {
     /// Dotted function sugar (`function Deep.Nest.f`) auto-creates the
     /// global chain in alm; Lua indexes a nil global.
     DottedSugar,
-    /// The case uses the 5.4-only floor-division syntax `//` — LuaJIT
-    /// (5.1) refuses to parse it. Every entry so far is a candidate
-    /// for the flag that must split `Preset::Lua54` from
-    /// `Preset::Luajit`; Lua 5.4's own float rendering already
-    /// diverges from the alm pins on some of these.
-    FloorDiv,
     /// alm's fill law collapses a loop nest real Lua runs literally:
     /// the case terminates under alm within its pin, but the Lua lane
     /// is stopped by its timeout.
@@ -368,9 +365,6 @@ impl Law {
             }
             Law::DottedSugar => {
                 "dotted function sugar auto-creates the global chain in alm; Lua indexes a nil global"
-            }
-            Law::FloorDiv => {
-                "the case uses the 5.4-only // floor-division syntax; LuaJIT (5.1) refuses to parse it"
             }
             Law::FillCollapse => {
                 "alm's fill law collapses a loop nest real Lua runs literally; the Lua lane times out"
@@ -590,7 +584,6 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
     ("ctor_nested.lua", Law::BaseZeroRow),
     ("ctor_nested_rows_adopt.lua", Law::BaseZeroRow),
     ("ctor_wildcard_adoption.lua", Law::BaseZeroRow),
-    ("div_wrap_guards.lua", Law::FloorDiv),
     ("do_exit_alias_double_free_crash.lua", Law::CensusIntrinsic),
     ("do_exit_alias_join_double_free.lua", Law::CensusIntrinsic),
     ("do_exit_join_hazard_leak.lua", Law::CensusIntrinsic),
@@ -617,8 +610,6 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
         "fill_row_store_repeat_replace_reclaim.lua",
         Law::CensusIntrinsic,
     ),
-    ("fixed_math_canary.lua", Law::FloorDiv),
-    ("floor_div_neg_one.lua", Law::FloorDiv),
     ("fn_sugar_dotns.lua", Law::DottedSugar),
     ("free_except_two_keeps.lua", Law::BaseZeroRow),
     (
@@ -652,8 +643,6 @@ const LUA_OUTSIDE: &[(&str, Law)] = &[
         "runtime_park_dense_grow_replace_reclaim.lua",
         Law::BaseZeroRow,
     ),
-    ("scalar_pillars.lua", Law::FloorDiv),
-    ("showcase.lua", Law::FloorDiv),
     ("soundness_edge_gauntlet.lua", Law::BaseZeroRow),
     (
         "stored_ctor_deepfree_unconditional.lua",
@@ -1312,9 +1301,6 @@ fn judge_case(
 /// * the both-refused laws (base-0 rows, census intrinsics, scalar
 ///   len, `#` comments, dotted sugar) must have **both** runtimes
 ///   refuse — the case is outside real Lua entirely;
-/// * `Law::FloorDiv` must run clean on the 5.4 lane and refuse on the
-///   5.1 lane — the only shape where exactly one runtime can run the
-///   case, and the pool the preset-split flag will be named from;
 /// * `Law::FillCollapse` must hit the 5.4 lane's cap — its law is
 ///   termination, so a fast diagnostic is a moved signature, not a
 ///   pass.
@@ -1334,7 +1320,6 @@ fn verify_outside(name: &str, law: Law, failures: &mut Vec<String>) {
         return;
     }
     let holds = match law {
-        Law::FloorDiv => a.out.is_some() && b.refused() && !b.timed_out,
         Law::FillCollapse => a.timed_out && b.refused() && !b.timed_out,
         _ => a.refused() && b.refused(),
     };

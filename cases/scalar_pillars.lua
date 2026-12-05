@@ -1,4 +1,6 @@
 
+-- FLAGS: --floor-div=allow
+
 -- EXPECT: 60
 -- EXPECT: -7
 -- EXPECT: 3

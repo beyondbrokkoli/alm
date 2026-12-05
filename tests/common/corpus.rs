@@ -4,6 +4,7 @@
 //! `-- FLAGS:` header readers, the front-refusal catalog, and a
 //! case's text and path by lock name.
 
+use alm::presets::Preset;
 use alm::surface::{Flag, Surface};
 use std::path::{Path, PathBuf};
 
@@ -125,13 +126,18 @@ pub fn standalone_of(text: &str) -> bool {
 /// front-truth, not a stderr prefix: the checker also mints
 /// `Table Bounds Error` for `exprkey_const_bounds`, `shape_errors`, and
 /// `ffi_static_key_over_capacity`, but the front end refuses them
-/// first, so prefix matching over-approximates. 19 files.
+/// first, so prefix matching over-approximates. 24 files — the five
+/// `*_luajit_rejected` entries joined in I-42, one per retired
+/// `Law::FloorDiv` entry, each refusing only under `--compat=luajit`.
 pub const FRONT_REFUSALS: &[&str] = &[
     "assign_target_rejected.lua",
     "continue_rejected.lua",
     "ctor_dup_index_rejected.lua",
     "ctor_dup_key_spellings_rejected.lua",
     "desugar_hygiene_dollar_rejected.lua",
+    "div_wrap_guards_luajit_rejected.lua",
+    "fixed_math_canary_luajit_rejected.lua",
+    "floor_div_neg_one_luajit_rejected.lua",
     "fn_sugar_colon_rejected.lua",
     "fn_varargs_rejected.lua",
     "for_float_bound_rejected.lua",
@@ -144,6 +150,8 @@ pub const FRONT_REFUSALS: &[&str] = &[
     "parser_depth_ctor_rejected.lua",
     "parser_depth_rejected.lua",
     "parser_syntax_bail.lua",
+    "scalar_pillars_luajit_rejected.lua",
+    "showcase_luajit_rejected.lua",
     "tuple_count_mismatch_rejected.lua",
     "tuple_name_for_var_rejected.lua",
 ];
@@ -155,7 +163,10 @@ pub fn is_front_refusal(name: &str) -> bool {
 /// The front-end surface flags carried in a case's `-- FLAGS:` header;
 /// the other flags are not the front end's to read. Words the surface
 /// does not know are skipped, not refused — the corpus pins them for
-/// their owners.
+/// their owners. A `--compat=<preset>` word expands through the same
+/// `Flag` law the presets ride (`presets.rs`): the corpus's first
+/// compat-carrying cases are the `*_luajit_rejected` front refusals,
+/// and the surface their header names is the one that refuses them.
 pub fn surface_flags_of(text: &str) -> Surface {
     let mut surface = Surface::default();
     for word in text
@@ -164,7 +175,13 @@ pub fn surface_flags_of(text: &str) -> Surface {
         .into_iter()
         .flat_map(str::split_whitespace)
     {
-        if let Ok(flag) = Flag::parse(word) {
+        if let Some(raw) = word.strip_prefix("--compat=") {
+            if let Ok(preset) = Preset::parse(raw) {
+                for flag in preset.flags() {
+                    flag.apply(&mut surface);
+                }
+            }
+        } else if let Ok(flag) = Flag::parse(word) {
             flag.apply(&mut surface);
         }
     }

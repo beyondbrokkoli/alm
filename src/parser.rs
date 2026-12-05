@@ -717,7 +717,19 @@ impl<'a> Parser<'a> {
             let op = match self.tokens.next().unwrap() {
                 Token::Star => BinOp::Mul,
                 Token::Slash => BinOp::Div,
-                Token::DoubleSlash => BinOp::IntDiv,
+                Token::DoubleSlash => {
+                    // [floor-div] The one lex law that divides the
+                    // runtimes: the token always lexes, the surface
+                    // decides. LuaJIT's 5.1 grammar has no floor
+                    // division.
+                    if self.surface.floor_div_refused() {
+                        return Err(ParseError(Diagnostic::syntax(
+                            "'//' is not on this surface — LuaJIT has no \
+                             floor division; pass --floor-div=allow",
+                        )));
+                    }
+                    BinOp::IntDiv
+                }
                 Token::Percent => BinOp::Mod,
                 _ => unreachable!(),
             };

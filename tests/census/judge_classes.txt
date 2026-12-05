@@ -38,6 +38,7 @@ cyclic_ctor_assign_rejected.lua
 cyclic_store_mutual_rejected.lua
 cyclic_store_rejected.lua
 desugar_hygiene_dollar_rejected.lua
+div_wrap_guards_luajit_rejected.lua
 do_exit_alias_survives_rejected.lua
 error_value_position_rejected.lua
 escape_block_local_dispatch_rejected.lua
@@ -60,7 +61,9 @@ ffi_new_unknown_name.lua
 ffi_sizeof_unknown_name.lua
 ffi_so_load_refused.lua
 ffi_static_key_over_capacity.lua
+fixed_math_canary_luajit_rejected.lua
 fixed_math_monomorphic_rejected.lua
+floor_div_neg_one_luajit_rejected.lua
 fn_break_boundary_rejected.lua
 fn_monomorphic_return_rejected.lua
 fn_mutual_recursion_rejected.lua
@@ -108,8 +111,10 @@ require_missing_module_rejected.lua
 require_no_return_rejected.lua
 require_not_top_level_rejected.lua
 require_selfref_rejected.lua
+scalar_pillars_luajit_rejected.lua
 shape_errors.lua
 shared_subtable_second_store_rejected.lua
+showcase_luajit_rejected.lua
 three_deep_pierce_rejected.lua
 tuple_alias_move_rejected.lua
 tuple_count_mismatch_rejected.lua
@@ -181,11 +186,14 @@ flagged
 any_adopt_store.lua
 cap_table_mint_pointer_law.lua
 ctor_expr_key_len_border.lua
+div_wrap_guards.lua
 ffi_mint_escape_by_move.lua
 ffi_mint_reserve_roundtrip.lua
 ffi_second_writer_skip.lua
 ffi_sizeof_roundtrip.lua
 fill_bound_mutated_through_call.lua
+fixed_math_canary.lua
+floor_div_neg_one.lua
 for_inclusive_base1_break_on_inclusive_limit.lua
 for_inclusive_base1_ctor_reserve_reclaim.lua
 for_inclusive_base1_guard_offset_admitted.lua
@@ -221,6 +229,8 @@ null_host_inner_fill_base1_panic.lua
 require_cache_binds_twice.lua
 require_chain.lua
 require_two_modules.lua
+scalar_pillars.lua
+showcase.lua
 side_effect
 ffi_so_callee_seam.lua
 pinless
