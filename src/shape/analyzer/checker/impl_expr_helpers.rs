@@ -5,7 +5,9 @@ use super::type_helpers::{bin_op_name, type_name};
 use crate::ast::{BinOp, Expr};
 use crate::diag::Diagnostic;
 use crate::shape::facts::BuiltinVerb;
+use crate::shape::helpers::const_key_raw;
 use crate::shape::ty::Ty;
+use crate::surface::DivMode;
 
 impl Checker {
     pub(super) fn check_block(&mut self, lat: &mut UnknownStore, stmts: &[crate::ast::Stmt]) {
@@ -45,6 +47,32 @@ impl Checker {
                     note.unwrap_or_default()
                 )))
             }
+        }
+    }
+
+    /// [div-mode] The carve (D5 = b): under `--div=const` an integer
+    /// `//`/`%` admits a compile-time constant, non-zero divisor only.
+    /// "Constant" is what the one evaluator folds (`const_key_raw`: a
+    /// literal, `Neg`, and `Add`/`Sub`/`Mul` over folded operands,
+    /// checked, declining on overflow) — a name is never constant.
+    /// The float face never lands here: `numeric_operand` answered
+    /// `Ty::Flt` for it, and IEEE-754 answers a zero divisor. Under
+    /// `--div=runtime` the law is off — every divisor compiles behind
+    /// the zero guard, as in Lua.
+    pub(super) fn divisor_law(&self, op: &BinOp, divisor: &Expr) -> Result<(), Diagnostic> {
+        if matches!(self.ctx.div_mode, DivMode::Runtime) {
+            return Ok(());
+        }
+        let sym = bin_op_name(op);
+        match const_key_raw(divisor) {
+            Some(0) => Err(Diagnostic::ty(format!(
+                "'{sym}' divisor cannot be constant 0"
+            ))),
+            Some(_) => Ok(()),
+            None => Err(Diagnostic::ty(format!(
+                "'{sym}' requires a constant divisor on this surface — a runtime divisor \
+                 may be zero and the default carries no run-time check; pass --div=runtime"
+            ))),
         }
     }
 

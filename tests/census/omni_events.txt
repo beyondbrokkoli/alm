@@ -162,6 +162,9 @@ ctor_wildcard_adoption.lua 12
 cyclic_ctor_assign_rejected.lua 9
 cyclic_store_mutual_rejected.lua 14
 cyclic_store_rejected.lua 3
+div_const_default.lua 11
+div_const_zero_refused.lua 0
+div_runtime_refused.lua 5
 div_wrap_guards.lua 14
 div_zero_runtime_error.lua 5
 do_exit_alias_double_free_crash.lua 10
@@ -314,6 +317,7 @@ len_string_scalar_rejected.lua 10
 line_number_pin.lua 27
 loop_phi_value_position_call.lua 54
 main_diff.lua 385
+mod_runtime_refused.lua 5
 modules/chain/base.lua 9
 modules/chain/mid.lua 30
 modules/child/greeter.lua 9

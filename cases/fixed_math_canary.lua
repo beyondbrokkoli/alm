@@ -1,4 +1,4 @@
--- FLAGS: --floor-div=allow
+-- FLAGS: --floor-div=allow --div=runtime
 -- EXPECT: 1536
 -- EXPECT: -1536
 -- EXPECT: 1

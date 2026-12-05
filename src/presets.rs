@@ -4,7 +4,7 @@
 //! row here, and the expansion mechanism never learns which preset
 //! carried it. Stages below the parse see only a resolved `Surface`.
 
-use crate::surface::{Flag, LenMode};
+use crate::surface::{DivMode, Flag, LenMode};
 
 /// The named compat presets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,32 +50,36 @@ impl Preset {
                 Flag::ForLimitInclusive(false),
                 Flag::LenMode(LenMode::Reserve),
                 Flag::FloorDiv(false),
+                Flag::DivMode(DivMode::Const),
             ],
             Preset::Lua54 => &[
                 Flag::IndexBase(1),
                 Flag::ForLimitInclusive(true),
                 Flag::LenMode(LenMode::Run),
                 Flag::FloorDiv(false),
+                Flag::DivMode(DivMode::Runtime),
             ],
             Preset::Luajit => &[
                 Flag::IndexBase(1),
                 Flag::ForLimitInclusive(true),
                 Flag::LenMode(LenMode::Run),
                 Flag::FloorDiv(true),
+                Flag::DivMode(DivMode::Runtime),
             ],
         }
     }
 }
 
-/// The surface family a flag belongs to: the four families the
+/// The surface family a flag belongs to: the five families the
 /// presets own, indexed `0` (index-base), `1` (for-limit), `2`
-/// (len-mode) and `3` (floor-div).
+/// (len-mode), `3` (floor-div) and `4` (div-mode).
 pub fn family(flag: &Flag) -> usize {
     match flag {
         Flag::IndexBase(_) => 0,
         Flag::ForLimitInclusive(_) => 1,
         Flag::LenMode(_) => 2,
         Flag::FloorDiv(_) => 3,
+        Flag::DivMode(_) => 4,
     }
 }
 
@@ -89,6 +93,8 @@ pub fn word(flag: &Flag) -> String {
         Flag::LenMode(LenMode::Run) => "--len=run".to_string(),
         Flag::FloorDiv(true) => "--floor-div=refuse".to_string(),
         Flag::FloorDiv(false) => "--floor-div=allow".to_string(),
+        Flag::DivMode(DivMode::Const) => "--div=const".to_string(),
+        Flag::DivMode(DivMode::Runtime) => "--div=runtime".to_string(),
     }
 }
 
@@ -100,9 +106,9 @@ pub fn word(flag: &Flag) -> String {
 /// plain last-wins assignment in `surface.rs`.
 #[derive(Default)]
 pub struct PresetState {
-    compat: [Option<Flag>; 4],
-    compat_name: [Option<&'static str>; 4],
-    explicit: [Option<Flag>; 4],
+    compat: [Option<Flag>; 5],
+    compat_name: [Option<&'static str>; 5],
+    explicit: [Option<Flag>; 5],
 }
 
 impl PresetState {
@@ -168,7 +174,7 @@ fn conflict(preset: &str, preset_flag: Flag, other: &Flag) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::surface::{LenMode, Surface};
+    use crate::surface::{DivMode, LenMode, Surface};
 
     fn surface_of(flags: &[Flag]) -> Surface {
         let mut s = Surface::default();
@@ -179,8 +185,9 @@ mod tests {
     }
 
     /// Every preset's resolved surface: `alm` is the defaults, the two
-    /// Lua surfaces agree on base 1 + inclusive, and the preset split
-    /// lives on floor-div alone — `//` is lua5.4 syntax, not LuaJIT's.
+    /// Lua surfaces agree on base 1 + inclusive + the guarded runtime
+    /// div lane, and the preset split lives on floor-div alone — `//`
+    /// is lua5.4 syntax, not LuaJIT's.
     #[test]
     fn each_preset_resolves_its_surface() {
         let alm = surface_of(Preset::Alm.flags());
@@ -188,6 +195,7 @@ mod tests {
         assert!(!alm.for_limit_inclusive());
         assert_eq!(alm.len_mode(), LenMode::Reserve);
         assert!(!alm.floor_div_refused());
+        assert_eq!(alm.div_mode(), DivMode::Const);
         assert_eq!(alm, Surface::default(), "alm is the default surface");
         assert_eq!(
             surface_of(Preset::parse("lua5.4").unwrap().flags()).len_mode(),
@@ -198,6 +206,11 @@ mod tests {
             let s = surface_of(p.flags());
             assert_eq!(s.index_base(), 1, "{name}");
             assert!(s.for_limit_inclusive(), "{name}");
+            assert_eq!(
+                s.div_mode(),
+                DivMode::Runtime,
+                "{name} rides Lua's guarded runtime div lane"
+            );
         }
         assert!(
             !surface_of(Preset::parse("lua5.4").unwrap().flags()).floor_div_refused(),
@@ -280,6 +293,51 @@ mod tests {
             "alm compiler error: --compat=luajit sets --floor-div=refuse, \
              which conflicts with --compat=lua5.4's --floor-div=allow"
         );
+    }
+
+    /// The div-mode family conflicts like every other: a Lua preset
+    /// sets the guarded runtime lane, so an explicit `--div=const`
+    /// refuses both ways — and `--compat=alm` refuses an explicit
+    /// `--div=runtime`, the carve being the default's own law.
+    #[test]
+    fn div_mode_conflicts_refuse_order_independently() {
+        let mut st = PresetState::default();
+        st.add_preset(Preset::parse("lua5.4").unwrap()).unwrap();
+        let err = st
+            .add_explicit(Flag::DivMode(DivMode::Const))
+            .expect_err("a conflicting explicit div mode");
+        assert_eq!(
+            err,
+            "alm compiler error: --compat=lua5.4 sets --div=runtime, \
+             which conflicts with the explicit --div=const"
+        );
+        let mut st = PresetState::default();
+        st.add_explicit(Flag::DivMode(DivMode::Const)).unwrap();
+        let err = st
+            .add_preset(Preset::parse("lua5.4").unwrap())
+            .expect_err("a conflicting preset div mode");
+        assert_eq!(
+            err,
+            "alm compiler error: --compat=lua5.4 sets --div=runtime, \
+             which conflicts with the explicit --div=const"
+        );
+        let mut st = PresetState::default();
+        st.add_preset(Preset::parse("alm").unwrap()).unwrap();
+        let err = st
+            .add_explicit(Flag::DivMode(DivMode::Runtime))
+            .expect_err("the alm preset's carve conflicts with the runtime lane");
+        assert_eq!(
+            err,
+            "alm compiler error: --compat=alm sets --div=const, \
+             which conflicts with the explicit --div=runtime"
+        );
+        // Agreement is a no-op in both directions.
+        let mut st = PresetState::default();
+        st.add_preset(Preset::parse("luajit").unwrap()).unwrap();
+        st.add_explicit(Flag::DivMode(DivMode::Runtime)).unwrap();
+        let mut st = PresetState::default();
+        st.add_explicit(Flag::DivMode(DivMode::Runtime)).unwrap();
+        st.add_preset(Preset::parse("lua5.4").unwrap()).unwrap();
     }
 
     /// Two explicit flags without a preset keep the last-wins law.

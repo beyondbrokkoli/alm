@@ -10,7 +10,7 @@ use crate::surface::{Flag, Surface};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
-Usage: alm [--compat=alm|lua5.4|luajit] [--len=reserve|run] [--index-base=0|1] [--for-limit=exclusive|inclusive] [--module-root=DIR] [--exe|--lib] [-o <path>] [mode] <file.lua> [args...]
+Usage: alm [--compat=alm|lua5.4|luajit] [--len=reserve|run] [--index-base=0|1] [--for-limit=exclusive|inclusive] [--div=const|runtime] [--floor-div=allow|refuse] [--module-root=DIR] [--exe|--lib] [-o <path>] [mode] <file.lua> [args...]
 
 Modes:
   (none)          check the whole compile: the front end, the require

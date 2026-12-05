@@ -237,11 +237,13 @@ impl Case {
     /// alm's words: the surface flags and the link mode (the ffi gate
     /// reads `--exe` / `--lib`). A header's `--module-root=` is
     /// relative to the corpus's own tree, so it is skipped for alm and
-    /// the runner passes the absolute root. The `--len=` flags never ride
-    /// here — the watcher observes the default surface of every case.
-    /// `--compat=` rides since I-42: a case refused under its own
-    /// preset must refuse for the watcher too, or the watcher watches
-    /// a program that cannot exist.
+    /// the runner passes the absolute root. The `--len=` flags never
+    /// ride here — the watcher observes the default surface of every
+    /// case. `--compat=` rides since I-42: a case refused under its
+    /// own preset must refuse for the watcher too, or the watcher
+    /// watches a program that cannot exist. So does `--div=` since
+    /// I-44: a runtime-lane carrier's divisors refuse under the
+    /// default surface's constant-divisor carve.
     fn alm_args(&self) -> Vec<String> {
         let mut args: Vec<String> = self
             .flags
@@ -250,6 +252,7 @@ impl Case {
                 flag.starts_with("--index-base=")
                     || flag.starts_with("--for-limit=")
                     || flag.starts_with("--compat=")
+                    || flag.starts_with("--div=")
                     || matches!(flag.as_str(), "--exe" | "--lib")
             })
             .cloned()

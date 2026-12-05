@@ -26,13 +26,18 @@ fn flags_of(text: &str) -> Vec<String> {
 }
 
 /// The surface the case's explicit flags build (the driver's parse,
-/// minus the non-surface words `--exe`/`--module-root=`).
+/// minus the non-surface words `--exe`/`--module-root=`). Every
+/// surface flag the corpus can carry parses here, `--div=` and
+/// `--floor-div=` included — a flag the filter drops would silently
+/// compile the case on a surface its header does not name.
 fn explicit_surface(flags: &[String]) -> Surface {
     let mut surface = Surface::default();
     for word in flags {
         if word.starts_with("--index-base=")
             || word.starts_with("--for-limit=")
             || word.starts_with("--len=")
+            || word.starts_with("--div=")
+            || word.starts_with("--floor-div=")
         {
             Flag::parse(word)
                 .expect("a corpus surface flag")
@@ -77,15 +82,17 @@ fn compile_locked(
     )
 }
 
-/// Across all 320 locked cases: the `--index-base=1 --for-limit=inclusive`
-/// cases compile byte-identically through `--compat=lua5.4` and
-/// `--compat=luajit` as through the explicit spellings; the base-0
-/// cases compile byte-identically through `--compat=alm` as through
+/// Across every locked case the flags apply to: the
+/// `--index-base=1 --for-limit=inclusive` cases compile byte-identically
+/// through `--compat=lua5.4` and `--compat=luajit` as through the
+/// explicit spellings; the base-0 cases that the default surface
+/// accepts compile byte-identically through `--compat=alm` as through
 /// the default surface.
 #[test]
 fn compat_presets_are_byte_identical_to_their_explicit_flags() {
     let mut both = 0usize;
     let mut base0 = 0usize;
+    let mut runtime_lane = 0usize;
     let locks = std::fs::read_dir(root().join("lock")).expect("the lock observatory");
     let mut stems: Vec<String> = locks
         .flatten()
@@ -108,11 +115,13 @@ fn compat_presets_are_byte_identical_to_their_explicit_flags() {
         if has_base1 && has_inclusive {
             both += 1;
             // The preset's full explicit spelling: the case's own flags
-            // plus the preset's len law — `--compat=lua5.4` expands to
-            // `--index-base=1 --for-limit=inclusive --len=run`, and the
-            // pin's explicit side carries the same three toggles.
+            // plus the preset's own toggles — `--compat=lua5.4` expands
+            // to `--index-base=1 --for-limit=inclusive --len=run
+            // --div=runtime` since I-44 gave div-mode its family, and
+            // the pin's explicit side carries the same four.
             let mut explicit = explicit_surface(&flags);
             Flag::parse("--len=run").unwrap().apply(&mut explicit);
+            Flag::parse("--div=runtime").unwrap().apply(&mut explicit);
             let golden =
                 compile_locked(&case, &text, &explicit, standalone, module_root.as_deref());
             for name in ["lua5.4", "luajit"] {
@@ -128,6 +137,20 @@ fn compat_presets_are_byte_identical_to_their_explicit_flags() {
                     "{stem}: --compat={name} drifted from the explicit flags"
                 );
             }
+        } else if flags
+            .iter()
+            .any(|w| w == "--div=runtime" || w.starts_with("--compat="))
+        {
+            // The runtime div lane's carriers (I-44): their runtime
+            // divisors refuse under the default surface — which is
+            // exactly what `--compat=alm` expands to — so the preset
+            // has no program to agree with here, and no preset expands
+            // to a base-0 runtime-div surface at all. The case's own
+            // surface is pinned by its lock. (The `--compat=` clause
+            // is for any future locked compat-carrier; the five
+            // `*_luajit_rejected` twins are negatives, never locked,
+            // and never in this population.)
+            runtime_lane += 1;
         } else if !has_base1 {
             base0 += 1;
             let golden = compile_locked(
@@ -157,6 +180,11 @@ fn compat_presets_are_byte_identical_to_their_explicit_flags() {
     assert!(
         base0 >= 100,
         "the base-0 group shrank to {base0} — the alm-preset pin's population is the corpus's"
+    );
+    assert!(
+        runtime_lane >= 8,
+        "the runtime-lane skip shrank to {runtime_lane} — the eight I-44 carriers \
+         are the locked cases the default surface refuses"
     );
     println!("preset_pins: {both} both-flags cases + {base0} base-0 cases, all byte-identical");
 }

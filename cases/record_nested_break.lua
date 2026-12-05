@@ -1,4 +1,5 @@
 -- -- ARGS: 1
+-- FLAGS: --div=runtime
 
 local mode = arg[0]
 local seed = arg[1]

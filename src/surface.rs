@@ -8,6 +8,7 @@ pub struct Surface {
     pub(crate) for_limit_inclusive: bool,
     pub(crate) len_mode: LenMode,
     pub(crate) floor_div_refused: bool,
+    pub(crate) div_mode: DivMode,
 }
 
 impl Surface {
@@ -36,6 +37,15 @@ impl Surface {
     pub fn floor_div_refused(&self) -> bool {
         self.floor_div_refused
     }
+
+    /// [div-mode] The integer `//`/`%` divisor law. `Const` — the
+    /// default surface's carve — admits only a compile-time constant,
+    /// non-zero divisor; `Runtime` admits any divisor behind the zero
+    /// guard, which is what the two Lua presets set. Read at the
+    /// checker's one divisor-law seam only.
+    pub fn div_mode(&self) -> DivMode {
+        self.div_mode
+    }
 }
 
 /// [surface] One command-line toggle. The flag loop folds these into a
@@ -52,6 +62,21 @@ pub enum LenMode {
     Run,
 }
 
+/// [div-mode] The integer `//`/`%` divisor law: the default surface's
+/// compile-time constant carve (D5 = b), or Lua's guarded runtime
+/// lane.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DivMode {
+    /// `//` and `%` admit a compile-time constant, non-zero divisor
+    /// only; the lowering is trap-free by construction — a runtime
+    /// divisor, and the constant `0`, are named compile-time refusals.
+    #[default]
+    Const,
+    /// Any integer divisor compiles behind the zero guard — Lua's law,
+    /// what `--compat=lua5.4` and `--compat=luajit` set.
+    Runtime,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flag {
     /// [index-base] `--index-base=0|1` — strictly a toggle.
@@ -63,6 +88,8 @@ pub enum Flag {
     /// [floor-div] `--floor-div=allow|refuse` — the bool is `refuse`
     /// (the default surface allows; the LuaJIT preset refuses).
     FloorDiv(bool),
+    /// [div-mode] `--div=const|runtime`.
+    DivMode(DivMode),
 }
 
 impl Flag {
@@ -107,6 +134,15 @@ impl Flag {
                      (the value is a declared surface, not a number)"
                 )),
             }
+        } else if let Some(raw) = word.strip_prefix("--div=") {
+            match raw {
+                "const" => Ok(Flag::DivMode(DivMode::Const)),
+                "runtime" => Ok(Flag::DivMode(DivMode::Runtime)),
+                _ => Err(format!(
+                    "alm compiler error: --div must be 'const' or 'runtime', got '{raw}' \
+                     (compile-time constant divisors vs runtime zero guards)"
+                )),
+            }
         } else {
             Err(format!(
                 "alm compiler error: Unknown flag '{word}'. Flags must come before the source file."
@@ -121,13 +157,14 @@ impl Flag {
             Flag::ForLimitInclusive(inclusive) => surface.for_limit_inclusive = inclusive,
             Flag::LenMode(mode) => surface.len_mode = mode,
             Flag::FloorDiv(refuse) => surface.floor_div_refused = refuse,
+            Flag::DivMode(mode) => surface.div_mode = mode,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Flag, Surface};
+    use super::{DivMode, Flag, Surface};
 
     fn surface_of(words: &[&str]) -> Surface {
         let mut surface = Surface::default();
@@ -146,6 +183,8 @@ mod tests {
         assert!(!s.for_limit_inclusive());
         // The default surface allows `//` — the alm corpus uses it.
         assert!(!s.floor_div_refused());
+        // The default surface's carve: the constant-divisor law is on.
+        assert_eq!(s.div_mode(), DivMode::Const);
     }
 
     #[test]
@@ -194,6 +233,22 @@ mod tests {
         assert!(s.floor_div_refused());
         let s = surface_of(&["--floor-div=allow"]);
         assert!(!s.floor_div_refused());
+    }
+
+    #[test]
+    fn div_refusal_wording_is_mirror_exact() {
+        assert_eq!(
+            Flag::parse("--div=maybe").unwrap_err(),
+            "alm compiler error: --div must be 'const' or 'runtime', \
+             got 'maybe' (compile-time constant divisors vs runtime zero guards)"
+        );
+        // The two spellings fold opposite ways into the surface, and
+        // `const` is the default (the carve is the default surface's
+        // law); last write wins as everywhere else.
+        let s = surface_of(&["--div=runtime"]);
+        assert_eq!(s.div_mode(), DivMode::Runtime);
+        let s = surface_of(&["--div=runtime", "--div=const"]);
+        assert_eq!(s.div_mode(), DivMode::Const);
     }
 
     #[test]

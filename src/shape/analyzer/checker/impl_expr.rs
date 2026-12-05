@@ -187,7 +187,17 @@ impl Checker {
                         }
                     }
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::IntDiv | BinOp::Mod => {
-                        self.numeric_operand(lat, &l, &r, op, left, right)
+                        let ty = self.numeric_operand(lat, &l, &r, op, left, right)?;
+                        // [div-mode] The carve's law rides this arm
+                        // only — the ordering comparisons share
+                        // `numeric_operand` and must inherit no
+                        // divisor law — and only where both operands
+                        // are Integer: the float face is IEEE-754 and
+                        // was never guarded.
+                        if matches!(op, BinOp::IntDiv | BinOp::Mod) && ty == Ty::Int {
+                            self.divisor_law(op, right)?;
+                        }
+                        Ok(ty)
                     }
                     BinOp::Div => {
                         self.infer_numeric_pair(lat, &l, &r)?;

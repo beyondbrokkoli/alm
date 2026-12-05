@@ -38,6 +38,8 @@ cyclic_ctor_assign_rejected.lua
 cyclic_store_mutual_rejected.lua
 cyclic_store_rejected.lua
 desugar_hygiene_dollar_rejected.lua
+div_const_zero_refused.lua
+div_runtime_refused.lua
 div_wrap_guards_luajit_rejected.lua
 do_exit_alias_survives_rejected.lua
 error_value_position_rejected.lua
@@ -88,6 +90,7 @@ len_defer_pin_neg.lua
 len_string_scalar_rejected.lua
 line_number_pin.lua
 local_arity_mismatch_rejected.lua
+mod_runtime_refused.lua
 move_poisoning_rejected.lua
 move_read_rejected.lua
 moved_in_loop_rejected.lua
@@ -186,6 +189,7 @@ flagged
 any_adopt_store.lua
 cap_table_mint_pointer_law.lua
 ctor_expr_key_len_border.lua
+div_const_default.lua
 div_wrap_guards.lua
 ffi_mint_escape_by_move.lua
 ffi_mint_reserve_roundtrip.lua
@@ -226,6 +230,7 @@ nested_fill_nil_row_store_runtime_error.lua
 null_host_inner_fill_base0_inclusive.lua
 null_host_inner_fill_base1_inclusive_panic.lua
 null_host_inner_fill_base1_panic.lua
+record_nested_break.lua
 require_cache_binds_twice.lua
 require_chain.lua
 require_two_modules.lua
@@ -241,7 +246,6 @@ nested_break_outer_local.lua
 nested_loop_record_ops.lua
 record_dot_store.lua
 record_for_break.lua
-record_nested_break.lua
 record_strkey_read.lua
 record_strkey_rw.lua
 record_strkey_store.lua

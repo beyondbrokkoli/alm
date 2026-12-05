@@ -128,6 +128,7 @@ ctor_named_key.lua 0 0 0 1 0 0 0 1
 ctor_nested.lua 0 0 0 0 0 0 0 4
 ctor_nested_rows_adopt.lua 0 0 0 1 0 0 0 1
 ctor_wildcard_adoption.lua 0 0 0 2 0 0 0 2
+div_const_default.lua 0 0 0 0 0 0 0 0
 div_wrap_guards.lua 0 0 0 0 0 0 0 0
 div_zero_runtime_error.lua 0 0 0 0 0 0 0 0
 do_exit_alias_double_free_crash.lua 0 0 0 0 0 0 0 1

@@ -608,6 +608,10 @@ pub fn analyze(ctx: &AnalysisContext<'_>, walk_pins: bool, surface: &Surface) ->
         // [index-base] the one CheckCtx mint — the surface's law feeds
         // the checker's mint bounds seam.
         index_base: a.surface.index_base(),
+        // [div-mode] the same mint carries the divisor law: `Const`
+        // refuses a runtime (or constant-zero) integer `//`/`%`
+        // divisor, `Runtime` admits both behind the zero guard.
+        div_mode: a.surface.div_mode(),
         adopt_lines: adopt_lines.clone(),
         sites: a.lattice.sites.clone(),
         elems: static_elems.clone(),

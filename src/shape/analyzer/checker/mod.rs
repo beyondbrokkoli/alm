@@ -16,6 +16,7 @@ use crate::shape::facts::{BuiltinVerb, FfiMint, FfiVerb, FnDef, InstanceId, Inst
 use crate::ast::NodeId;
 use crate::diag::Diagnostic;
 use crate::shape::ty::Ty;
+use crate::surface::DivMode;
 use std::collections::{BTreeMap, BTreeSet};
 pub(super) use type_helpers::type_name;
 
@@ -138,6 +139,9 @@ pub(super) struct CheckCtx {
     /// bounds check — minted at the one `Checker::new` seam in
     /// `analyze` (`surface.index_base()`).
     pub index_base: i64,
+    /// [div-mode] The compile's integer `//`/`%` divisor law, minted
+    /// at the same one `Checker::new` seam (`surface.div_mode()`).
+    pub div_mode: DivMode,
     pub adopt_lines: BTreeMap<String, usize>,
     pub sites: BTreeMap<NodeId, usize>,
     pub elems: Vec<Ty>,

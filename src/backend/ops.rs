@@ -178,6 +178,12 @@ fn floor_div_op<N: Repr>(
         // wrapping negation of the dividend, exact for every value
         // (`INT64_MIN` wraps to itself).
         code.push_str(&format!("  %v{} = sub i64 0, %v{}\n", target.id, left.id));
+    } else if matches!(rhs_const, Some(1)) {
+        // The carve's table (D5 = b): a constant `1` divisor is the
+        // dividend — `sdiv` by 1 is a no-op paying the whole fixup
+        // chain for it. The move spelling is the same in both div
+        // modes; only the guard below is runtime-only.
+        N::emit_move(target, left, code);
     } else {
         let divsr: String = match rhs_const {
             Some(k) if k != 0 => format!("%v{right}", right = right.id),
