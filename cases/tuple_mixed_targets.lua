@@ -1,5 +1,7 @@
 -- EXPECT: 4	20	0
 -- EXPECT: 9	5
+-- EXPECT_LUA54: 4	20	0
+-- EXPECT_LUA54: 9	0
 -- Mixed name and cell targets on one line: the former mixed-target
 -- rejection is lifted. The first line is the Lua manual's own
 -- example (§2.4.3): 'i, a[i] = i + 1, 20' sets a[3] and leaves a[4]

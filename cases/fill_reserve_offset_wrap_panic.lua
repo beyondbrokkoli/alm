@@ -1,4 +1,5 @@
 -- EXPECT: 14	0	4	8
+-- EXPECT_LUA54: 0	0	4	8
 -- A fill loop whose bound + K_eff would overflow i64, with an early
 -- return: has_early_exit declines the fast-lane plan, so no widened
 -- pre-header reserve runs and checked stores allocate lazily (printing

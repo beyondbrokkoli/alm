@@ -1,4 +1,5 @@
 -- EXPECT: 7	8
+-- EXPECT_LUA54: 0	0
 local t = {7}
 local u = {8}
 local a = {{9}, {9}}

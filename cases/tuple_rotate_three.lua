@@ -1,4 +1,5 @@
 -- EXPECT: 2	3	1
+-- EXPECT_LUA54: 1	2	0
 -- The n-cell rotate is the tuple form's reason to exist: every RHS
 -- latches into a temp before any store, so a rotation reads the old
 -- cells even as it overwrites them. Matches the judge (LuaJIT prints

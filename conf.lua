@@ -86,6 +86,14 @@ end
 -- prefixes AND unknown ALLCAPS-colon metadata keys are recorded in
 -- pins.unknown so the runner can surface typos instead of silently
 -- dropping pins (before the tripwire, `-- XFIAL:` loaded as prose).
+-- EXPECT_LUA54 pins the Lua-compat surface (`--compat=lua5.4`) line
+-- for line, the way EXPECT pins the default surface. The battery
+-- never gates on it: tests/lua_judge.rs does, on the catalogued
+-- divergences it seeds (H9 — a default-surface divergence from Lua is
+-- a catalogued law, never a defect). It is a pin line like any other,
+-- so the "(-- EXPECT…)" of the XFAIL rule below covers it. The EXPECT
+-- family alone admits digits in its tail (the 54 names a runtime);
+-- every other key stays caps and underscore.
 -- XFAIL is a status pin, not an expectation: its reason names the law
 -- the case is waiting for; run.lua routes the case's gate failures
 -- into an expected-failure envelope while the pin stands. The reason
@@ -96,6 +104,7 @@ end
 function parse_pins(content)
     local pins = {
         expect = {},
+        expect_lua54 = {},
         build_fail = {},
         panic = {},
         unknown = {},
@@ -103,7 +112,7 @@ function parse_pins(content)
     }
     local absorb = false
     for _, line in ipairs(split_lines(content)) do
-        local prefix, rest = line:match("^%s*%-%-%s*(EXPECT[_A-Z]*):%s?(.*)$")
+        local prefix, rest = line:match("^%s*%-%-%s*(EXPECT[_A-Z0-9]*):%s?(.*)$")
         local key
         if not prefix then
             key, rest = line:match("^%s*%-%-%s*([A-Z][A-Z_]*):%s*(.*)$")
@@ -113,6 +122,8 @@ function parse_pins(content)
             if prefix then
                 if prefix == "EXPECT" then
                     table.insert(pins.expect, rest)
+                elseif prefix == "EXPECT_LUA54" then
+                    table.insert(pins.expect_lua54, rest)
                 elseif prefix == "EXPECT_BUILD_FAIL" then
                     table.insert(pins.build_fail, rest)
                 elseif prefix == "EXPECT_PANIC" then

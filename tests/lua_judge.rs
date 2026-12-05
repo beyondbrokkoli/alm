@@ -34,7 +34,12 @@
 //!   observation: the entry re-verifies every run, the compat lane
 //!   re-proves (or re-refutes) that `--compat=lua5.4` closes the
 //!   divergence, and if the divergence ever closes on the default
-//!   surface the test says "retire".
+//!   surface the test says "retire". Each entry's case carries
+//!   `-- EXPECT_LUA54:` pins — the compat lane's own output, seeded
+//!   mechanically (I-41b) — and the compat lane must print them line
+//!   for line (H9: real Lua judges `--compat=lua5.4`, never the default
+//!   surface); the quarantined exception is [`Compat::Silent`], and an
+//!   entry that is neither pinned nor quarantined is a named failure.
 //! * **`LUA_OUTSIDE`** — real Lua cannot run the case at all (alm
 //!   census intrinsics, base-0 row reads that nil out, `//` floor
 //!   division under LuaJIT). Each entry names its law, and the law's
@@ -257,6 +262,39 @@ mod laws {
         // The marker alone carries the census: xfail ⇔ marker present.
         assert!(parse_pins("-- XFAIL:\n").xfail);
     }
+
+    /// The grammar's second EXPECT prefix and its tripwire (I-41b): the
+    /// default surface's pins and the compat surface's land in their
+    /// own lists, an empty pin is a pin on an empty line, and a prefix
+    /// outside the grammar is recorded in file order — never dropped.
+    /// Digits are the EXPECT family's alone and a key opens on an
+    /// uppercase letter (`conf.lua`'s two patterns, mirrored).
+    #[test]
+    fn expect_lua54_pins_and_unknown_prefixes_are_recorded() {
+        let pins = parse_pins(
+            "-- EXPECT: 1\n  --EXPECT: 2\n-- EXPECT_LUA54: 0\n-- EXPECT_LUA54:\n\
+             -- EXPECT_LUA45: 9\n-- XFIAL: x\n",
+        );
+        assert_eq!(pins.expect, ["1", "2"]);
+        assert_eq!(pins.expect_lua54, ["0", ""]);
+        assert_eq!(pins.unknown, ["EXPECT_LUA45", "XFIAL"]);
+        // A case never seeded carries no compat pins — and no tripwire.
+        let pins = parse_pins("-- EXPECT: 1\nlocal x = 1\n");
+        assert!(pins.expect_lua54.is_empty());
+        assert!(pins.unknown.is_empty());
+        // A compat pin line is a pin line: it ends an XFAIL reason.
+        let pins = parse_pins("-- XFAIL: waits\n-- EXPECT_LUA54: 3\n-- more prose\n");
+        assert_eq!(pins.xfail_reason.as_deref(), Some("waits"));
+        assert_eq!(pins.expect_lua54, ["3"]);
+        // Prose in both grammars, so never a tripwire: a digit outside
+        // the EXPECT family, a key opening on an underscore, a lowercase
+        // spelling.
+        let pins = parse_pins("-- FLAGS2: --exe\n-- _XFAIL: x\n-- expect_lua54: 7\n");
+        assert!(pins.flags.is_none());
+        assert!(!pins.xfail);
+        assert!(pins.unknown.is_empty());
+        assert!(pins.expect_lua54.is_empty());
+    }
 }
 
 // ————————————————————————————————————————————————————————————————————————
@@ -352,6 +390,13 @@ impl Law {
 /// nil stays apart, because alm renders an absent scalar read as its
 /// element's zero value and Lua renders `nil` — the zero-render law
 /// rides on top of indexing and no preset flag addresses it today.
+///
+/// The verdicts are due to retire into the pins (I-41b): a seeded
+/// case's `-- EXPECT_LUA54:` block is the compat lane's bytes, and a
+/// `Closed` entry's are lua5.4's — `verify_divergence` holds the lane
+/// to both, so the enum states what the pins already carry. `Silent`
+/// is the exception that keeps its own weight: nothing to pin, so the
+/// verdict is the record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Compat {
     /// The compat surface produces Lua's own output for the case; the
@@ -363,6 +408,13 @@ enum Compat {
     /// lane re-proves the residual every run: the first wall between
     /// `--compat=lua5.4` and real Lua on this corpus.
     RidesOnZeroRender,
+    /// The compat surface runs silent — the quarantine (I-41b, the
+    /// lead's call). Here the zero-render wall does more than tint the
+    /// output: an absent read renders its zero, that flips a branch,
+    /// and the program returns before its first print. Nothing to pin
+    /// until A1 (nil) decides what an absent read is; the lane
+    /// re-proves the silence every run, so the law landing shows.
+    Silent,
 }
 
 /// Cases real Lua runs clean but whose alm pins record the alm
@@ -371,17 +423,24 @@ enum Compat {
 /// run clean and still disagree with the pins, and the compat lane
 /// must still sit where the entry says — a closed divergence is told
 /// to retire, a moved compat verdict is told to flip, never silently
-/// skipped.
+/// skipped. Each case carries `-- EXPECT_LUA54:` pins — the compat
+/// lane's own output, seeded mechanically (I-41b) — save the entries
+/// quarantined as [`Compat::Silent`]; a pinned case's compat lane
+/// must print them line for line (H9: real Lua judges
+/// `--compat=lua5.4`, never the default surface).
 const LUA_DIVERGENCES: &[(&str, Law, Compat)] = &[
     (
         "24_pin_ctor_temp_lifetime.lua",
         Law::BaseZeroRow,
         Compat::RidesOnZeroRender,
     ),
+    // The quarantine (I-41b): the one entry with no `EXPECT_LUA54`
+    // pins, by decision — the case file is untouched; the verdict
+    // says why.
     (
         "25_pin_root_scope_exit.lua",
         Law::BaseZeroRow,
-        Compat::RidesOnZeroRender,
+        Compat::Silent,
     ),
     (
         "26_pin_returned_outer_is_borrow.lua",
@@ -673,35 +732,56 @@ impl Census {
 
 // ————————————————————————————————————————————————————————————————————————
 // The pin grammar, mirrored from `conf.lua`'s `parse_pins`: optional
-// leading whitespace, `--`, optional whitespace, an ALLCAPS/underscore
-// prefix, a colon, one optional space, the rest verbatim. An XFAIL
+// leading whitespace, `--`, optional whitespace, a prefix, a colon,
+// one optional space, the rest verbatim. A prefix is an ALLCAPS/
+// underscore key opening on an uppercase letter — or a member of the
+// EXPECT family, the one family that admits digits in its tail (the
+// `54` of `EXPECT_LUA54` names a runtime). An XFAIL
 // reason may run over several comment lines: the marker's text plus
 // each immediately following comment line that carries no pin
 // keyword, joined by one space — it ends at a blank line, a code
 // line, or any pin line (`-- EXPECT…`, `-- FLAGS:`, `-- ARGS:`,
 // `-- XFAIL:`). The census behavior stays exact: xfail ⇔ marker
-// present; the joined reason rides along.
+// present; the joined reason rides along. `EXPECT_LUA54` is its own
+// list — the compat surface's pins, never the default surface's — and
+// a prefix outside the grammar is recorded in `unknown`: the tripwire
+// `conf.lua`'s `pins.unknown` already has, mirrored (before it, a
+// misspelled pin dropped here while the battery named it).
 // ————————————————————————————————————————————————————————————————————————
 
 #[derive(Default)]
 struct Pins {
     expect: Vec<String>,
+    /// The Lua-compat surface's pins (`-- EXPECT_LUA54:`): what
+    /// `alm --compat=lua5.4` prints, one pin per stdout line, seeded
+    /// mechanically on the `LUA_DIVERGENCES` cases. The battery never
+    /// gates on them — this judge does ([`verify_divergence`]).
+    expect_lua54: Vec<String>,
     build_fail: bool,
     panic: bool,
     xfail: bool,
     xfail_reason: Option<String>,
     args: bool,
     flags: Option<String>,
+    /// Every pin prefix the grammar does not know, in file order.
+    unknown: Vec<String>,
 }
 
 fn pin_line(line: &str) -> Option<(&str, &str)> {
     let s = line.trim_start().strip_prefix("--")?.trim_start();
-    let len = s
-        .chars()
-        .take_while(|c| c.is_ascii_uppercase() || *c == '_')
-        .count();
-    if len == 0 {
+    if !s.starts_with(|c: char| c.is_ascii_uppercase()) {
         return None;
+    }
+    let caps = |c: char| c.is_ascii_uppercase() || c == '_';
+    let mut len = s.chars().take_while(|c| caps(*c)).count();
+    // Only the EXPECT family admits digits, so the tripwire below sees
+    // exactly the prefixes `conf.lua`'s two patterns see: a key like
+    // `FLAGS2` is prose in both grammars, never an unknown pin.
+    if s.starts_with("EXPECT") {
+        len += s[len..]
+            .chars()
+            .take_while(|c| caps(*c) || c.is_ascii_digit())
+            .count();
     }
     let (prefix, after) = s.split_at(len);
     let rest = after.strip_prefix(':')?;
@@ -717,6 +797,7 @@ fn parse_pins(text: &str) -> Pins {
             absorb = false;
             match prefix {
                 "EXPECT" => pins.expect.push(rest.to_string()),
+                "EXPECT_LUA54" => pins.expect_lua54.push(rest.to_string()),
                 "EXPECT_BUILD_FAIL" => pins.build_fail = true,
                 "EXPECT_PANIC" => pins.panic = true,
                 "FLAGS" => pins.flags = Some(rest.to_string()),
@@ -728,7 +809,7 @@ fn parse_pins(text: &str) -> Pins {
                         absorb = true;
                     }
                 }
-                _ => {}
+                other => pins.unknown.push(other.to_string()),
             }
             continue;
         }
@@ -1011,6 +1092,18 @@ fn judge_the_corpus() {
             String::from_utf8_lossy(&fs::read(&path).expect("case is readable")).into_owned();
         let pins = parse_pins(&text);
 
+        // The grammar's tripwire, class-independent as the battery's is:
+        // a pin prefix the grammar does not know is a named failure,
+        // never a silent drop (`conf.lua` reports it through
+        // `pins.unknown`).
+        if !pins.unknown.is_empty() {
+            failures.push(format!(
+                "[pin] {name} — pin prefix(es) outside the grammar: {} — \
+                 fix the spelling; the battery reports the same",
+                pins.unknown.join(", ")
+            ));
+        }
+
         // The classification order is part of the census: a case with
         // both FLAGS and side-effect words is flagged, not unsafe.
         if pins.build_fail {
@@ -1033,7 +1126,15 @@ fn judge_the_corpus() {
         } else if let Some((entry, law, compat)) = LUA_DIVERGENCES.iter().find(|(n, ..)| n == name)
         {
             census.divergence += 1;
-            verify_divergence(entry, *law, *compat, &pins.expect, &alm, &mut failures);
+            verify_divergence(
+                entry,
+                *law,
+                *compat,
+                &pins.expect,
+                &pins.expect_lua54,
+                &alm,
+                &mut failures,
+            );
         } else if let Some((entry, law)) = LUA_SPLITS.iter().find(|(n, _)| n == name) {
             census.splits += 1;
             verify_split(entry, *law, &pins.expect, &alm, &mut failures);
@@ -1254,14 +1355,36 @@ fn verify_outside(name: &str, law: Law, failures: &mut Vec<String>) {
 /// `Compat` verdict says. A closed divergence is told to retire; a
 /// runtime split is told to split the presets; a moved compat verdict
 /// is told to flip the entry.
+///
+/// A case seeded with `-- EXPECT_LUA54:` pins (I-41b, H9) is held to
+/// them on top: the compat lane must print them line for line, and a
+/// `Closed` entry's pins are lua5.4's own bytes. The verdicts freeze
+/// the lane's *position* relative to Lua; the pins freeze its bytes.
+/// The quarantine is a closed set: every entry carries its pins or is
+/// [`Compat::Silent`] — an entry that is neither is named, never
+/// skipped — and a silent entry's lane must still print nothing.
 fn verify_divergence(
     name: &str,
     law: Law,
     compat: Compat,
     expect: &[String],
+    expect_lua54: &[String],
     alm: &Path,
     failures: &mut Vec<String>,
 ) {
+    if expect_lua54.is_empty() != (compat == Compat::Silent) {
+        failures.push(if compat == Compat::Silent {
+            format!(
+                "[compat-pin] {name} — quarantined (Compat::Silent) yet carrying EXPECT_LUA54 \
+                 pins — retire the verdict"
+            )
+        } else {
+            format!(
+                "[compat-pin] {name} — a catalogued divergence carries no EXPECT_LUA54 pins — \
+                 seed them from the compat lane, or quarantine the entry as Compat::Silent"
+            )
+        });
+    }
     let path = cases_dir().join(name);
     let a = lua_lane("lua5.4", &path);
     let b = lua_lane("luajit", &path);
@@ -1284,23 +1407,54 @@ fn verify_divergence(
             // same Lua output — the live check of the preset surface
             // the entry's Compat verdict froze.
             match alm_lane(alm, &path, &["--compat=lua5.4"]) {
-                Ok(out) => match compat {
-                    Compat::Closed if out != *lua54 => failures.push(format!(
-                        "[compat] {name} — --compat=lua5.4 no longer closes this divergence: \
-                         {} — the preset surface moved",
-                        first_diff(lua54, &out).unwrap_or_else(|| "?(same length)".to_string())
-                    )),
-                    Compat::RidesOnZeroRender if out == *lua54 => failures.push(format!(
-                        "[compat] {name} — --compat=lua5.4 now closes it — the zero-render \
-                         wall fell: flip the entry's Compat and re-read the default-surface \
-                         divergence"
-                    )),
-                    _ => {}
-                },
+                Ok(out) => {
+                    match compat {
+                        Compat::Closed if out != *lua54 => failures.push(format!(
+                            "[compat] {name} — --compat=lua5.4 no longer closes this divergence: \
+                             {} — the preset surface moved",
+                            first_diff(lua54, &out).unwrap_or_else(|| "?(same length)".to_string())
+                        )),
+                        Compat::RidesOnZeroRender if out == *lua54 => failures.push(format!(
+                            "[compat] {name} — --compat=lua5.4 now closes it — the zero-render \
+                             wall fell: flip the entry's Compat and re-read the default-surface \
+                             divergence"
+                        )),
+                        Compat::Silent if !out.is_empty() => failures.push(format!(
+                            "[compat] {name} — --compat=lua5.4 no longer runs silent: {} — \
+                             the quarantine's premise moved: seed its pins and retire the verdict",
+                            first_diff(&[], &out).unwrap_or_else(|| "?(same length)".to_string())
+                        )),
+                        _ => {}
+                    }
+                    // Real Lua judges `--compat=lua5.4`, never the
+                    // default surface: a seeded case's compat lane
+                    // prints its pins, line for line.
+                    if !expect_lua54.is_empty() && out != expect_lua54 {
+                        failures.push(format!(
+                            "[compat-pin] {name} — --compat=lua5.4 no longer prints the case's \
+                             EXPECT_LUA54 pins: {} — the preset surface moved; re-seed only if \
+                             the move is the point",
+                            first_diff(expect_lua54, &out)
+                                .unwrap_or_else(|| "?(same length)".to_string())
+                        ));
+                    }
+                }
                 Err(why) => failures.push(format!(
                     "[compat] {name} — the compat lane refused: {why} — \
                      the compat surface must at least run its own dialect's cases"
                 )),
+            }
+            // The Lua side of the same pins: a Closed entry's compat
+            // surface prints Lua's output, so lua5.4 prints its pins
+            // too; a RidesOnZeroRender entry's pins are the residual,
+            // which lua5.4 by definition does not print.
+            if !expect_lua54.is_empty() && compat == Compat::Closed && lua54 != expect_lua54 {
+                failures.push(format!(
+                    "[lua54-pin] {name} — lua5.4 does not print the EXPECT_LUA54 pins of a Closed \
+                     entry: {} — they are lua5.4's own bytes; re-seed them, or the entry is no \
+                     longer Closed",
+                    first_diff(expect_lua54, lua54).unwrap_or_else(|| "?(same length)".to_string())
+                ));
             }
         }
         _ => {

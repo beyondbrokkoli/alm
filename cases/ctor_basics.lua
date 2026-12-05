@@ -4,6 +4,12 @@
 -- EXPECT: true	false	false
 -- EXPECT: 9
 -- EXPECT: 1	2
+-- EXPECT_LUA54: 0	10	20
+-- EXPECT_LUA54: 0	1.5	2.5
+-- EXPECT_LUA54: 	hello
+-- EXPECT_LUA54: false	true	false
+-- EXPECT_LUA54: 9
+-- EXPECT_LUA54: 0	1
 do
 local a = {10, 20, 30}
 print(a[0], a[1], a[2])

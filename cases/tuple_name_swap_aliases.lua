@@ -1,4 +1,5 @@
 -- EXPECT: 2	1
+-- EXPECT_LUA54: 0	0
 -- The alias swap through the sugar: each table moves exactly once
 -- into its value temp and each rebind lands after the latch — the
 -- composition tuple_latch_swap_aliases hand-writes, now spelled the

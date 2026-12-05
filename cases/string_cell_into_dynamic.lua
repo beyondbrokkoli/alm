@@ -1,4 +1,5 @@
 -- EXPECT: hello
+-- EXPECT_LUA54:
 local t = {1}
 t[2] = "s"
 local u = {"hello"}

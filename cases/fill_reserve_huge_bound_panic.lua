@@ -1,4 +1,5 @@
 -- EXPECT: 9
+-- EXPECT_LUA54: 8
 -- An early return inside a fill loop declines the fast-lane reserve:
 -- the pre-header does not materialize the raw maxinteger bound, and
 -- checked stores allocate lazily (printing 9 on alm's base-0 default

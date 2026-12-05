@@ -3,6 +3,11 @@
 -- EXPECT: 9	6
 -- EXPECT: 9	0
 -- EXPECT: 3
+-- EXPECT_LUA54: 7
+-- EXPECT_LUA54: 40	0
+-- EXPECT_LUA54: 9	5
+-- EXPECT_LUA54: 9	0
+-- EXPECT_LUA54: 3
 do
   local k = 1
   local t = {[0 + 1] = 7}

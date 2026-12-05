@@ -1,4 +1,5 @@
 -- EXPECT: 2	1
+-- EXPECT_LUA54: 0	0
 -- The latch swap over table aliases: the move law admits the swap
 -- because each alias moves exactly once and the rebinds land after
 -- the latch.
