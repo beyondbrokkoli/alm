@@ -10,7 +10,11 @@ pub fn const_key_value(e: &Expr, index_base: i64) -> Option<i64> {
     const_key_raw(e).and_then(|v| v.checked_sub(index_base))
 }
 
-fn const_key_raw(e: &Expr) -> Option<i64> {
+/// The raw folded value: a literal, `Neg`, and `Add`/`Sub`/`Mul` over
+/// folded operands, checked, declining on overflow. One evaluator, two
+/// readers — [`const_key_value`] shifts once into physical space, and
+/// the lowerer's `const_of` reads the divisor face.
+pub(crate) fn const_key_raw(e: &Expr) -> Option<i64> {
     match e {
         Expr::Integer { value: i, .. } => Some(*i),
         Expr::BinaryOp {

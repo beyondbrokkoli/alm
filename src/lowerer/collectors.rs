@@ -86,26 +86,10 @@ impl Visitor for FnTouch<'_> {
 }
 
 pub(super) fn const_of(expr: &Expr) -> Option<i64> {
-    // C: single-node classifier — only an Integer is a constant.
-    match expr {
-        Expr::Integer { value: v, .. } => Some(*v),
-        Expr::Float { .. }
-        | Expr::Boolean { .. }
-        | Expr::String { .. }
-        | Expr::Nil { .. }
-        | Expr::TableCtor { .. }
-        | Expr::Identifier { .. }
-        | Expr::Index { .. }
-        | Expr::BinaryOp { .. }
-        | Expr::UnaryOp { .. }
-        | Expr::SysAllocCount { .. }
-        | Expr::SysExecCount { .. }
-        | Expr::FfiModule { .. }
-        | Expr::AsyncModule { .. }
-        | Expr::Field { .. }
-        | Expr::Function { .. }
-        | Expr::Call { .. } => None,
-    }
+    // C: one evaluator, two readers (F22c) — the shape-side fold is the
+    // law: a literal, `Neg`, and `Add`/`Sub`/`Mul` over folded operands,
+    // checked, declining on overflow. This is the divisor face.
+    crate::shape::helpers::const_key_raw(expr)
 }
 
 pub(super) fn as_ident(expr: &Expr) -> Option<&str> {

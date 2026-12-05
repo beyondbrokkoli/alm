@@ -172,6 +172,12 @@ fn floor_div_op<N: Repr>(
             "  %v{} = call double @llvm.floor.f64(double %t{}.0)\n",
             target.id, target.id
         ));
+    } else if matches!(rhs_const, Some(-1)) {
+        // F22a: a constant `-1` divisor never reaches `sdiv` —
+        // `INT64_MIN // -1` would trap. The floor of `x / -1` is the
+        // wrapping negation of the dividend, exact for every value
+        // (`INT64_MIN` wraps to itself).
+        code.push_str(&format!("  %v{} = sub i64 0, %v{}\n", target.id, left.id));
     } else {
         let divsr: String = match rhs_const {
             Some(k) if k != 0 => format!("%v{right}", right = right.id),
@@ -223,8 +229,8 @@ fn floor_div_op<N: Repr>(
         if matches!(rhs_const, Some(k) if k != 0) {
             // The constant-divisor path has no `%tN.g0` to select on:
             // the floored quotient is the answer, byte-identical to the
-            // pre-guard shape. Its `-1` landmine is F22a and belongs to
-            // I-43 — never touch it here.
+            // pre-guard shape. A constant `-1` never lands here — the
+            // F22a arm above answers it with the wrapping negation.
             code.push_str(&format!(
                 "  %v{} = select i1 %t{}.5, i64 %t{}.6, i64 %t{}.0\n",
                 target.id, target.id, target.id, target.id
@@ -299,6 +305,12 @@ fn mod_op<N: Repr>(
             "  %v{} = select i1 %t{}.7, double %t{}.8, double %t{}.0\n",
             target.id, target.id, target.id, target.id
         ));
+    } else if matches!(rhs_const, Some(-1)) {
+        // F22a: `x % -1` is `0` for every dividend (`INT64_MIN`
+        // included) — the constant is minted directly, spelled the way
+        // `LoadInt` mints a constant, and no `srem` by `-1` is ever
+        // emitted.
+        code.push_str(&format!("  %v{} = add i64 0, 0\n", target.id));
     } else {
         let divsr: String = match rhs_const {
             Some(k) if k != 0 => format!("%v{right}", right = right.id),

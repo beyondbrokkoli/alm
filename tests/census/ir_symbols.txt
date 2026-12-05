@@ -1,8 +1,8 @@
-calls 6730
+calls 6719
 brs 1801
 rets 319
 phis 566
-lines 9416
+lines 9405
 strregs 52
 arg_kinds 319
 alm_any_eq 2 6
@@ -15,7 +15,7 @@ alm_any_print 28 53
 alm_assert_guard 2 4
 alm_coro_resume 1 1
 alm_coro_yield 1 1
-alm_div_zero_guard 10 25
+alm_div_zero_guard 8 14
 alm_error_raise 1 1
 alm_print_bool 16 71
 alm_print_float 18 73
