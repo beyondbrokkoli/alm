@@ -13,6 +13,7 @@
 mod census;
 mod corpus;
 mod generator;
+mod goldens;
 mod locks;
 mod pins;
 mod pipeline;
@@ -29,6 +30,8 @@ pub use corpus::{
 };
 #[allow(unused_imports)]
 pub use generator::{Elem, Rng, fnv1a, gen_program};
+#[allow(unused_imports)]
+pub use goldens::mask_line_markers;
 #[allow(unused_imports)]
 pub use locks::{
     LEN_FAMILY_LOCKS, assert_lock_store_census, lock_names, lock_skeleton, lock_skeleton_lenient,

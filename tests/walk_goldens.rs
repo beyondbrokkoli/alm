@@ -3,13 +3,22 @@
 //! frozen splices against this diff surface — drift shows up as a
 //! diff, not a hunch. Bless with `ALM_BLESS=1 cargo test --test
 //! walk_goldens`.
+//!
+//! The comparison masks the shape dump's line markers on both sides
+//! (`common::mask_line_markers`): the `@line <digits>` projection, the
+//! statement-header `@<digits>` tails (never minted here, masked for
+//! one law's sake), and the negative-lane diagnostics' `line <digits>:`
+//! sites — a pin or comment edit shifts every source line and is not
+//! walk drift. The stored goldens keep their real line numbers; the
+//! projection's law rides `tests/ownership_pins.rs`' exact-line asserts.
 
 mod common;
 
 use alm::pipeline::analyze_stage;
 use alm::source::SourceFile;
 use common::{
-    cases_dir, collect_lua_files, is_front_refusal, module_root, standalone_of, surface_flags_of,
+    cases_dir, collect_lua_files, is_front_refusal, mask_line_markers, module_root, standalone_of,
+    surface_flags_of,
 };
 use std::path::{Path, PathBuf};
 
@@ -101,8 +110,8 @@ fn walk_goldens_freeze_the_corpus() {
                 )
             });
             assert_eq!(
-                want,
-                dump,
+                mask_line_markers(&want),
+                mask_line_markers(&dump),
                 "walk drift on {} — re-bless only if the change is the point",
                 path.display()
             );

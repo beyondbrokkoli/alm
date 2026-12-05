@@ -4,13 +4,22 @@
 //! shows up as a diff, not a hunch. Front-refusal files are excluded —
 //! their contract is the byte-exact front sweep in front_parity.rs.
 //!
+//! The comparison masks the statement headers' line markers on both
+//! sides (`common::mask_line_markers`): a pin or comment edit shifts
+//! every source line and is not parse drift. The stored goldens keep
+//! their real line numbers; the line-attribution law they used to hold
+//! alone is pinned below (`the_ast_dump_line_attribution_law`), beside
+//! the header fixture's `@1`.
+//!
 //! Regen/bless: `ALM_BLESS=1 cargo test --test parse_goldens` writes
 //! missing/drifted goldens; a bare run compares.
 
 mod common;
 
 use alm::dump::render_ast;
-use common::{cases_dir, collect_lua_files, is_front_refusal, parse_on_big_stack};
+use common::{
+    cases_dir, collect_lua_files, is_front_refusal, mask_line_markers, parse_on_big_stack,
+};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -107,7 +116,7 @@ fn corpus_parse_goldens_freeze_the_l2_ast() {
         } else {
             match std::fs::read_to_string(&golden) {
                 Err(_) => missing.push(name),
-                Ok(g) if g != dump => drifted.push(name),
+                Ok(g) if mask_line_markers(&g) != mask_line_markers(&dump) => drifted.push(name),
                 Ok(_) => {}
             }
         }
@@ -151,5 +160,51 @@ fn corpus_parse_goldens_freeze_the_l2_ast() {
     assert_eq!(
         render_ast(&exec_fixture.ast),
         "LocalDecl @1\n  names: n\n  SysExecCount\n"
+    );
+}
+
+/// The line-attribution law the masked goldens gave up (I-41a): the
+/// four statement kinds the dump's own unit pins don't cover render
+/// their node's source line, and the parser attributes them to it —
+/// `IndexAssign @2`, `If @3`, `ExprStmt @4`, `Break @6`, each on its
+/// own line, the plain statements inside the loop body unshifted. The
+/// desugar attribution rides the analysis censuses
+/// (`tests/analysis_pins.rs`) and the desugar pins' exact `loc` lines
+/// (`tests/desugar_pins.rs`); the other six statement kinds and the
+/// ctor's line ride `src/dump.rs`'s unit pins.
+#[test]
+fn the_ast_dump_line_attribution_law() {
+    let source = "\
+while c do
+  t[0] = 1
+  if x then
+    f()
+  end
+  break
+end
+";
+    let ast = parse_on_big_stack(PathBuf::from("attribution_pin.lua"), source.to_string());
+    assert!(ast.is_ok(), "{:?}", ast.diagnostics);
+    assert_eq!(
+        render_ast(&ast.ast),
+        "While @1\n\
+         \x20 cond:\n\
+         \x20   Identifier c\n\
+         \x20 IndexAssign @2\n\
+         \x20   obj:\n\
+         \x20     Identifier t\n\
+         \x20   key:\n\
+         \x20     Integer 0\n\
+         \x20   value:\n\
+         \x20     Integer 1\n\
+         \x20 If @3\n\
+         \x20   cond:\n\
+         \x20     Identifier x\n\
+         \x20   then:\n\
+         \x20     ExprStmt @4\n\
+         \x20       Call\n\
+         \x20         callee:\n\
+         \x20           Identifier f\n\
+         \x20 Break @6\n"
     );
 }
