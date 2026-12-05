@@ -13,7 +13,8 @@ Header       every run opens with `alm battery · <commit>[-dirty] ·
              <mode>`: the commit the battery ran at, -dirty when
              `git status --porcelain` is non-empty (untracked files
              count), and the mode — full, quick, no-lock, miri,
-             filter:<SUBSTR> — `+`-joined when flags stack.
+             relock, pin, filter:<SUBSTR> — `+`-joined when flags
+             stack.
 Leak gate    positive runs (lib lane and exe twins) also gate on the
              runtime's atexit leak notice (`alm leak error:`, the
              zero-leak contract); panic lanes skip it — a death
@@ -57,6 +58,21 @@ Flags (any position):
                 must stand alone. The receipt of what moved lands in
                 target/relock/ (diffs + complete manifest); run.lua
                 never wipes it
+  --pin         the mint-new chain (I-39), must stand alone — landing
+                a new case without re-minting the store:
+                reset.lua --new (compile and write only the cases
+                still missing a baseline; held locks are never
+                re-minted and lock/.origin is left alone) →
+                ALM_BLESS_NEW=1 on the three golden tests (writes
+                only an absent golden; a held golden that differs is
+                drift and the chain goes red naming the file) →
+                ALM_CENSUS_BLESS=1 on the four census snapshots (a
+                new case always moves census lines, so new-only
+                cannot apply; the moved lines print, and that print
+                is the receipt) → the full battery, whose green line
+                closes the chain. A red step stops the chain: drift
+                on a held golden or lock is a full relock's business,
+                never a silent bless
   --no-fmt      skip the rustfmt gate (a default, quiet leg)
   --no-clippy   skip the clippy gate (a default, quiet leg)
   --no-test     skip the cargo test gate (a zero-arg leg)
@@ -78,6 +94,10 @@ Locks (lock/ is untracked — the .ll baselines are wordy):
                green run right after is a self-check, not a receipt —
                the baselines came from the same build (the summary
                names the lock origin and how far back it sits)
+  --pin        mint-new: give only the baseline-less cases their first
+               baseline and bless only what a new case can move — the
+               observatory stays the law for every held lock, golden
+               and (via the printed receipt) census line
 
 Quiet when green: three lines — the header, then a two-line summary.
 The [xfail] envelope lines are suppressed: the record is
@@ -110,7 +130,7 @@ end
 
 local ARGS = { ... }
 
-local NO_LOCK, NO_FMT, NO_CLIPPY, NO_EXE, NO_TEST, RELOCK, MIRI = false, false, false, false, false, false, false
+local NO_LOCK, NO_FMT, NO_CLIPPY, NO_EXE, NO_TEST, RELOCK, MIRI, PIN = false, false, false, false, false, false, false, false
 local VERBOSE = false
 local CASES_OVERRIDE = nil
 local filters = {}
@@ -136,6 +156,8 @@ do
             VERBOSE = true
         elseif a == "--relock" then
             RELOCK = true
+        elseif a == "--pin" then
+            PIN = true
         elseif a == "--cases" then
             if i + 1 > #ARGS then
                 io.stderr:write("\n--cases needs a directory argument\n")
@@ -154,10 +176,20 @@ do
     end
 end
 
-if RELOCK and (CASES_OVERRIDE or NO_LOCK or NO_FMT or NO_CLIPPY or NO_EXE or NO_TEST
-               or MIRI or VERBOSE or #filters > 0) then
-    io.stderr:write("\n--relock must stand alone (it rewrites every baseline; verify after with a zero-arg run)\n")
+if RELOCK and PIN then
+    io.stderr:write("\n--relock and --pin must each stand alone\n")
     os.exit(1)
+end
+if RELOCK or PIN then
+    if CASES_OVERRIDE or NO_LOCK or NO_FMT or NO_CLIPPY or NO_EXE or NO_TEST
+       or MIRI or VERBOSE or #filters > 0 then
+        if RELOCK then
+            io.stderr:write("\n--relock must stand alone (it rewrites every baseline; verify after with a zero-arg run)\n")
+        else
+            io.stderr:write("\n--pin must stand alone (it mints and blesses; the chain already ends with a zero-arg battery)\n")
+        end
+        os.exit(1)
+    end
 end
 
 if CASES_OVERRIDE then
@@ -172,13 +204,18 @@ end
 -- The run header (B2): self-identifying when pasted between agents —
 -- which commit the battery ran at, `-dirty` when the working tree is
 -- unclean, and the mode. Deliberately ANSI-free: the line must survive
--- a paste. Mode labels are the card's five — quick, no-lock, miri,
--- filter:<SUBSTR> — `+`-joined; `full` when nothing constrains the
--- battery (--relock delegates before any battery runs).
+-- a paste. Mode labels: quick, no-lock, miri, filter:<SUBSTR>, relock
+-- and pin — `+`-joined; `full` when nothing constrains the battery
+-- (--relock delegates and --pin chains before any battery runs).
 local head_hash, tree_dirty = git_head_and_dirty()
+local GREEN, RED, YELLOW = "\27[32m", "\27[31m", "\27[33m"
+local function c(code, s) return code .. s .. "\27[0m" end
+
 local mode
 if RELOCK then
     mode = "relock"
+elseif PIN then
+    mode = "pin"
 else
     local tokens = {}
     if NO_FMT and NO_CLIPPY and NO_EXE and NO_TEST then
@@ -200,8 +237,34 @@ if RELOCK then
     os.exit(ok and 0 or 1)
 end
 
-local GREEN, RED, YELLOW = "\27[32m", "\27[31m", "\27[33m"
-local function c(code, s) return code .. s .. "\27[0m" end
+if PIN then
+    -- The mint-new chain (I-39): each step's console output is its
+    -- receipt, so nothing here is redirected — the census lines that
+    -- moved print (the census bless's emit path), and the full
+    -- battery's green line closes the chain. A red step stops the
+    -- chain before anything later runs: drift on a held golden or a
+    -- held lock is a full relock's business, never a silent bless.
+    local steps = {
+        { "lua '" .. conf_dir .. "/reset.lua' --new",
+          "reset.lua --new (the mint-new receipt)" },
+        { "ALM_BLESS_NEW=1 cargo test --release --quiet --no-fail-fast" ..
+              " --test walk_goldens --test parse_goldens --test ir_goldens",
+          "the golden bless, new-only (ALM_BLESS_NEW)" },
+        { "ALM_CENSUS_BLESS=1 cargo test --release --quiet --no-fail-fast" ..
+              " --test ir_skeleton --test omni_watch --test ownership_sweep --test lua_judge",
+          "the census bless (ALM_CENSUS_BLESS)" },
+        { "lua '" .. conf_dir .. "/run.lua'",
+          "the full battery" },
+    }
+    for _, step in ipairs(steps) do
+        if not exec_cmd(step[1]) then
+            print(c(RED, "  ✗ the pin chain stopped at " .. step[2]
+                .. " — fix, then re-run: lua run.lua --pin"))
+            os.exit(1)
+        end
+    end
+    os.exit(0)
+end
 
 local failed, notices = {}, {}
 -- The case context: the lane loops set it while a case's gates run and

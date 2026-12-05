@@ -4,6 +4,10 @@
 //! diff, not a hunch. Bless with `ALM_BLESS=1 cargo test --test
 //! walk_goldens`.
 //!
+//! `ALM_BLESS_NEW=1` is the mint-new switch (I-39): it writes only an
+//! absent golden and stays red on a differing one — a held golden's
+//! drift is a full re-bless's business, never a silent overwrite.
+//!
 //! The comparison masks the shape dump's line markers on both sides
 //! (`common::mask_line_markers`): the `@line <digits>` projection, the
 //! statement-header `@<digits>` tails (never minted here, masked for
@@ -39,12 +43,25 @@ fn golden_rel_path(case: &Path) -> PathBuf {
 
 #[test]
 fn walk_goldens_freeze_the_corpus() {
-    let bless = !std::env::var("ALM_BLESS").unwrap_or_default().is_empty();
+    // The switch reads ride the census gate: a census unit test's env
+    // window runs in this same binary and must not overlap them (a
+    // spurious `ALM_BLESS=1` from the window would turn this new-only
+    // bless into a full bless).
+    let (bless, bless_new) = {
+        let _window = common::env_lock();
+        (
+            !std::env::var("ALM_BLESS").unwrap_or_default().is_empty(),
+            !std::env::var("ALM_BLESS_NEW")
+                .unwrap_or_default()
+                .is_empty(),
+        )
+    };
     let mut files = Vec::new();
     collect_lua_files(&cases_dir(), &mut files);
     files.sort();
 
     let mut frozen = 0usize;
+    let mut born = 0usize;
     let mut refusals = 0usize;
     for path in &files {
         let name = path
@@ -101,6 +118,26 @@ fn walk_goldens_freeze_the_corpus() {
             std::fs::create_dir_all(golden.parent().expect("golden has a parent")).unwrap();
             std::fs::write(&golden, &dump).unwrap();
             frozen += 1;
+        } else if bless_new {
+            match std::fs::read_to_string(&golden) {
+                Err(_) => {
+                    std::fs::create_dir_all(golden.parent().expect("golden has a parent")).unwrap();
+                    std::fs::write(&golden, &dump).unwrap();
+                    frozen += 1;
+                    born += 1;
+                }
+                Ok(want) => {
+                    assert_eq!(
+                        mask_line_markers(&want),
+                        mask_line_markers(&dump),
+                        "walk drift on {} — ALM_BLESS_NEW writes only an absent \
+                         golden; a held golden that drifted is a full re-bless's \
+                         business (law 9)",
+                        path.display()
+                    );
+                    frozen += 1;
+                }
+            }
         } else {
             let want = std::fs::read_to_string(&golden).unwrap_or_else(|e| {
                 panic!(
@@ -124,5 +161,10 @@ fn walk_goldens_freeze_the_corpus() {
     );
     if bless {
         eprintln!("walk goldens: blessed {frozen} files ({refusals} pre-walk refusals)");
+    } else if bless_new {
+        common::emit_receipt(&format!(
+            "walk goldens (new-only): wrote {born} absent golden(s) \
+             ({refusals} pre-walk refusals)"
+        ));
     }
 }

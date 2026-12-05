@@ -21,7 +21,7 @@ mod skeleton;
 mod xfail;
 
 #[allow(unused_imports)]
-pub use census::check;
+pub use census::{check, env_lock};
 #[allow(unused_imports)]
 pub use corpus::{
     FRONT_REFUSALS, alm_bin, alm_bin_beside_tests, case_path, case_text_of, cases_dir,
@@ -31,7 +31,7 @@ pub use corpus::{
 #[allow(unused_imports)]
 pub use generator::{Elem, Rng, fnv1a, gen_program};
 #[allow(unused_imports)]
-pub use goldens::mask_line_markers;
+pub use goldens::{emit_receipt, mask_line_markers};
 #[allow(unused_imports)]
 pub use locks::{
     LEN_FAMILY_LOCKS, assert_lock_store_census, lock_names, lock_skeleton, lock_skeleton_lenient,

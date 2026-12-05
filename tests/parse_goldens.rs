@@ -12,7 +12,10 @@
 //! the header fixture's `@1`.
 //!
 //! Regen/bless: `ALM_BLESS=1 cargo test --test parse_goldens` writes
-//! missing/drifted goldens; a bare run compares.
+//! missing/drifted goldens; a bare run compares. `ALM_BLESS_NEW=1` is
+//! the mint-new switch (I-39): it writes only an absent golden and
+//! stays red on a differing one — a held golden's drift is a full
+//! re-bless's business, never a silent overwrite.
 
 mod common;
 
@@ -75,7 +78,19 @@ fn corpus_parse_goldens_freeze_the_l2_ast() {
         files.len(),
     );
 
-    let bless = !std::env::var("ALM_BLESS").unwrap_or_default().is_empty();
+    // The switch reads ride the census gate: a census unit test's env
+    // window runs in this same binary and must not overlap them (a
+    // spurious `ALM_BLESS=1` from the window would turn this new-only
+    // bless into a full bless).
+    let (bless, bless_new) = {
+        let _window = common::env_lock();
+        (
+            !std::env::var("ALM_BLESS").unwrap_or_default().is_empty(),
+            !std::env::var("ALM_BLESS_NEW")
+                .unwrap_or_default()
+                .is_empty(),
+        )
+    };
     let mut kinds: BTreeSet<String> = BTreeSet::new();
     let mut written = 0usize;
     let mut missing: Vec<String> = Vec::new();
@@ -113,6 +128,16 @@ fn corpus_parse_goldens_freeze_the_l2_ast() {
                 std::fs::write(&golden, &dump).unwrap();
                 written += 1;
             }
+        } else if bless_new {
+            match std::fs::read_to_string(&golden) {
+                Err(_) => {
+                    std::fs::create_dir_all(golden.parent().expect("golden dir")).unwrap();
+                    std::fs::write(&golden, &dump).unwrap();
+                    written += 1;
+                }
+                Ok(g) if mask_line_markers(&g) != mask_line_markers(&dump) => drifted.push(name),
+                Ok(_) => {}
+            }
         } else {
             match std::fs::read_to_string(&golden) {
                 Err(_) => missing.push(name),
@@ -126,6 +151,17 @@ fn corpus_parse_goldens_freeze_the_l2_ast() {
         eprintln!(
             "bless: wrote {written} golden(s) under tests/goldens/ast/ — \
              re-run without ALM_BLESS to compare"
+        );
+    } else if bless_new {
+        common::emit_receipt(&format!(
+            "bless-new: wrote {written} golden(s) under tests/goldens/ast/ — \
+             held goldens were compared, not rewritten"
+        ));
+        assert!(
+            drifted.is_empty(),
+            "ALM_BLESS_NEW writes only an absent golden — a held golden \
+             that drifted is parse drift, not a bless (law 9): {}",
+            drifted.join(", ")
         );
     } else {
         assert!(

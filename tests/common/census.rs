@@ -35,6 +35,20 @@ fn locked() -> MutexGuard<'static, ()> {
     gate().lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The census gate, exposed for one reader class outside the census:
+/// the golden tests' switch reads (`ALM_BLESS` / `ALM_BLESS_NEW`). A
+/// census unit test's env window sets and removes process-global
+/// variables while it runs, and a switch read that lands inside the
+/// window reads the window's value, not the run's — since I-38b this
+/// was rationalized as harmless ("the window only ever widens"), and
+/// I-39 breaks that: a spurious `ALM_BLESS=1` turns the mint-new bless
+/// into a full bless, which rewrites a drifted held golden instead of
+/// staying red. The gate is free exactly when the environment is the
+/// run's own, so a gate-held read cannot race a window.
+pub fn env_lock() -> MutexGuard<'static, ()> {
+    locked()
+}
+
 /// Straight to the real stderr: the test harness captures `println!`,
 /// and the receipt must land in the console on a passing bless too.
 fn emit(text: &str) {
@@ -264,9 +278,10 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("alm_census_laws_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).expect("temp census dir");
-        // SAFETY: the census gate is held; the only concurrent reader
-        // outside the gate is the golden binaries' `ALM_BLESS` read,
-        // which this window only ever widens (sets), never narrows.
+        // SAFETY: the census gate is held; the golden binaries' switch
+        // reads (`ALM_BLESS` / `ALM_BLESS_NEW`) take it too
+        // (`common::env_lock`), so no concurrent reader observes the
+        // window — the environment a gate-holder sees is the run's own.
         unsafe {
             std::env::set_var("ALM_CENSUS_DIR", &tmp);
             std::env::remove_var("ALM_CENSUS_BLESS");

@@ -2,6 +2,22 @@
 //! comparisons mask the source-line markers both sides carry, so a pin
 //! or comment edit never moves a golden again. The stored goldens keep
 //! their real line numbers; only the comparison masks.
+//!
+//! Also here: the golden receipts' one writer. The test harness
+//! captures `println!`/`eprintln!` on a passing run; a receipt that
+//! must land in the console on a pass — the mint-new bless's receipt,
+//! the `--pin` chain's evidence (I-39) — goes straight to the real
+//! stderr, the same escape the census module's emitter uses.
+
+/// Straight to the real stderr: the harness captures `println!` and
+/// `eprintln!` inside a passing test, and a receipt must land in the
+/// console on a passing bless too.
+pub fn emit_receipt(text: &str) {
+    use std::io::Write;
+    let mut err = std::io::stderr().lock();
+    let _ = err.write_all(text.as_bytes());
+    let _ = err.write_all(b"\n");
+}
 
 /// Masks the golden line markers on both sides of a golden comparison:
 /// (1) a statement header's `@<digits>` tail — the AST dump's
