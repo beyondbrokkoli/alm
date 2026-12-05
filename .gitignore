@@ -1,5 +1,6 @@
 target
 *.md
+!README.md
 .alm_trace.bin
 .alm_rt_trace.bin
 tests/goldens
